@@ -1,0 +1,287 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Do not build on this file.
+  Question: "What should Pod_Convo look and feel like?" (https://github.com/samsun076/Pod_Convo/issues/3)
+  Plan: three contrasting style boards (colour, type, density, mood) of one Episode's Hub,
+  same fake sample Episode in each, switchable via ?variant=A|B|C and the bottom bar (or ← →).
+  The exact Hub layout is decided later in "What should an Episode's Hub look like?" — judge the FEEL here.
+  The Show, Episode and people below are made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod_Convo — look &amp; feel (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  button { font: inherit; cursor: pointer; }
+  .ts { cursor: pointer; }
+
+  /* ============ A — Reading Room ============ */
+  .A { --bg:#f6f1e7; --ink:#2b2621; --soft:#7a6f63; --line:#e2d8c6; --accent:#9c3d22; --chip:#efe6d4;
+       background:var(--bg); color:var(--ink); min-height:100vh; font-family:'Newsreader', Georgia, serif; }
+  .A .wrap { max-width: 680px; margin: 0 auto; padding: 64px 24px 140px; }
+  .A .kicker { font-family:'IBM Plex Sans',sans-serif; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--soft); }
+  .A h1 { font-size: 46px; line-height:1.08; font-weight:600; margin: 12px 0 10px; }
+  .A .meta { color:var(--soft); font-style:italic; font-size:18px; }
+  .A .video { margin: 36px 0; aspect-ratio:16/9; border-radius:4px; background:
+      linear-gradient(135deg,#3a3129,#6b5847); display:flex; align-items:center; justify-content:center; color:#f6f1e7; font-family:'IBM Plex Sans'; font-size:14px; }
+  .A nav { display:flex; gap:28px; border-bottom:1px solid var(--line); margin-bottom:36px; font-family:'IBM Plex Sans'; font-size:14px; }
+  .A nav span { padding:10px 0; color:var(--soft); }
+  .A nav span.on { color:var(--ink); border-bottom:2px solid var(--accent); }
+  .A h2 { font-size:26px; font-weight:600; margin:48px 0 16px; }
+  .A .summary li { font-size:20px; line-height:1.55; margin-bottom:10px; }
+  .A .ts { font-family:'IBM Plex Sans'; font-size:12px; color:var(--accent); text-decoration:underline; text-underline-offset:3px; margin-left:6px; }
+  .A .seg { margin: 0 0 26px; }
+  .A .who { font-family:'IBM Plex Sans'; font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--soft); margin-bottom:4px; }
+  .A .who .ts { margin-left:10px; letter-spacing:0; }
+  .A .seg p { font-size:20px; line-height:1.65; margin:0; }
+  .A .drawer { position:fixed; right:28px; bottom:84px; width:360px; background:#fffaf0; border:1px solid var(--line);
+       border-radius:6px; box-shadow:0 18px 50px rgba(60,40,20,.15); font-family:'IBM Plex Sans'; font-size:14px; }
+  .A .drawer header { padding:14px 18px; border-bottom:1px solid var(--line); font-weight:600; }
+  .A .drawer .msgs { padding:16px 18px; line-height:1.55; }
+  .A .q { color:var(--soft); margin-bottom:12px; }
+  .A .a .ts { font-size:12px; }
+  .A .drawer input { width:calc(100% - 36px); margin:0 18px 16px; padding:10px 12px; border:1px solid var(--line); border-radius:4px; background:var(--bg); font:inherit; }
+  @media (max-width: 1100px){ .A .drawer { position:static; width:auto; margin-top:40px; } }
+
+  /* ============ B — Studio ============ */
+  .B { --bg:#0e1013; --panel:#161a1f; --line:#262c34; --ink:#e7ebf0; --soft:#8a94a3; --acc:#6ee7b7; --s1:#7dd3fc; --s2:#fbbf24;
+       background:var(--bg); color:var(--ink); height:100vh; font-family:'IBM Plex Sans',sans-serif; font-size:13px;
+       display:grid; grid-template-rows:44px 1fr; overflow:hidden; }
+  .B .top { display:flex; align-items:center; gap:16px; padding:0 16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .B .logo { font-family:'IBM Plex Mono'; color:var(--acc); font-weight:500; }
+  .B .crumb { color:var(--soft); } .B .crumb b { color:var(--ink); font-weight:500; }
+  .B .pill { margin-left:auto; font-family:'IBM Plex Mono'; font-size:11px; color:var(--acc); border:1px solid #1f4d3d; padding:3px 8px; border-radius:3px; }
+  .B .grid { display:grid; grid-template-columns: 1.15fr 1fr 0.95fr; min-height:0; }
+  .B .col { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+  .B .col h3 { margin:0; padding:10px 14px; font-size:11px; font-weight:500; letter-spacing:.12em; text-transform:uppercase; color:var(--soft); border-bottom:1px solid var(--line); }
+  .B .scroll { overflow:auto; padding:6px 0 90px; }
+  .B .video { margin:12px 14px; aspect-ratio:16/9; background:linear-gradient(135deg,#1d2530,#0b0d10); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; color:var(--soft); font-family:'IBM Plex Mono'; font-size:12px; }
+  .B .timeline { margin:0 14px 6px; height:28px; display:flex; gap:1px; }
+  .B .timeline i { flex:var(--w); background:var(--c); opacity:.7; border-radius:1px; }
+  .B .legend { margin:0 14px 12px; display:flex; gap:14px; color:var(--soft); font-size:11px; }
+  .B .legend b { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; }
+  .B .row { display:grid; grid-template-columns:64px 1fr; gap:10px; padding:7px 14px; border-left:2px solid transparent; }
+  .B .row:hover { background:#1a1f25; border-left-color:var(--acc); }
+  .B .ts { font-family:'IBM Plex Mono'; font-size:11px; color:var(--acc); }
+  .B .row .who { font-weight:600; font-size:11px; }
+  .B .row p { margin:2px 0 0; line-height:1.5; color:#cfd6df; }
+  .B .sum li { padding:8px 14px; list-style:none; line-height:1.5; border-bottom:1px solid #1b2027; }
+  .B .sum ul { margin:0; padding:0; }
+  .B .sum .ts { margin-right:8px; }
+  .B .msg { margin:10px 14px; line-height:1.55; }
+  .B .msg.q { background:#1c232b; padding:8px 10px; border-radius:4px; }
+  .B .msg .lbl { font-family:'IBM Plex Mono'; font-size:10px; color:var(--soft); display:block; margin-bottom:4px; }
+  .B .msg .ts { background:#11302a; padding:1px 4px; border-radius:2px; }
+  .B .input { margin:auto 14px 70px; display:flex; border:1px solid var(--line); background:var(--panel); }
+  .B .input input { flex:1; background:transparent; border:0; color:var(--ink); padding:9px 10px; font:inherit; outline:none; }
+  .B .input span { font-family:'IBM Plex Mono'; font-size:11px; color:var(--soft); padding:9px 10px; }
+  @media (max-width: 900px){ .B { height:auto; overflow:visible; } .B .grid { grid-template-columns:1fr; } }
+
+  /* ============ C — Friendly ============ */
+  .C { --bg:#fff7f0; --ink:#1f1b2e; --soft:#6d6787; --card:#ffffff; --p:#6d4aff; --s1:#ff7a59; --s2:#2bb3a3; --yellow:#ffd84d;
+       background:var(--bg); color:var(--ink); min-height:100vh; font-family:'Nunito',system-ui,sans-serif; font-size:16px; }
+  .C .wrap { max-width: 1040px; margin:0 auto; padding:28px 20px 140px; }
+  .C .head { display:flex; gap:18px; align-items:center; }
+  .C .thumb { width:120px; aspect-ratio:16/9; border-radius:16px; background:linear-gradient(135deg,var(--p),var(--s1)); flex:none; display:flex; align-items:center; justify-content:center; color:#fff; font-size:22px; }
+  .C h1 { margin:0; font-size:28px; font-weight:800; line-height:1.15; }
+  .C .meta { color:var(--soft); font-weight:600; margin-top:4px; }
+  .C .faces { display:flex; gap:8px; margin-top:8px; }
+  .C .face { display:inline-flex; align-items:center; gap:6px; background:var(--card); border-radius:999px; padding:3px 10px 3px 3px; font-size:13px; font-weight:700; box-shadow:0 1px 0 rgba(0,0,0,.05); }
+  .C .face i { width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-style:normal; font-size:11px; }
+  .C .chat { margin:28px 0 22px; background:var(--card); border-radius:28px; padding:24px; box-shadow:0 10px 40px rgba(109,74,255,.12); }
+  .C .chat .hello { font-size:22px; font-weight:800; margin-bottom:16px; }
+  .C .bubble { max-width:78%; padding:12px 16px; border-radius:20px; line-height:1.5; margin-bottom:10px; }
+  .C .bubble.q { margin-left:auto; background:var(--p); color:#fff; border-bottom-right-radius:6px; }
+  .C .bubble.a { background:#f3efff; border-bottom-left-radius:6px; }
+  .C .ts { display:inline-block; background:var(--yellow); color:var(--ink); font-weight:800; font-size:12px; padding:1px 8px; border-radius:999px; margin:0 2px; }
+  .C .sugg { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 12px; }
+  .C .sugg span { border:2px solid #e8e2ff; color:var(--p); border-radius:999px; padding:6px 12px; font-size:14px; font-weight:700; }
+  .C .ask { display:flex; gap:10px; }
+  .C .ask input { flex:1; border:2px solid #e8e2ff; border-radius:999px; padding:12px 18px; font:inherit; outline:none; }
+  .C .ask button { border:0; background:var(--p); color:#fff; border-radius:999px; padding:0 22px; font-weight:800; }
+  .C .two { display:grid; grid-template-columns:1fr 1.2fr; gap:22px; }
+  .C .card { background:var(--card); border-radius:24px; padding:22px; }
+  .C .card h2 { margin:0 0 14px; font-size:20px; font-weight:800; }
+  .C .point { display:flex; gap:12px; margin-bottom:14px; line-height:1.45; }
+  .C .num { flex:none; width:28px; height:28px; border-radius:10px; background:#ffe9e2; color:var(--s1); font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .C .seg { display:flex; gap:10px; margin-bottom:14px; }
+  .C .seg .av { flex:none; width:30px; height:30px; border-radius:50%; color:#fff; font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center; }
+  .C .seg .who { font-weight:800; font-size:14px; }
+  .C .seg p { margin:2px 0 0; line-height:1.5; }
+  @media (max-width: 800px){ .C .two { grid-template-columns:1fr; } }
+
+  /* ============ prototype chrome (not part of any design) ============ */
+  #switcher { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:99;
+    display:flex; align-items:center; gap:4px; background:#111; color:#fff; border-radius:999px; padding:6px;
+    box-shadow:0 6px 24px rgba(0,0,0,.35); font:500 13px/1 -apple-system,system-ui,sans-serif; border:2px dashed #ff3bd4; }
+  #switcher button { background:#2a2a2a; color:#fff; border:0; width:32px; height:32px; border-radius:50%; font-size:16px; }
+  #switcher button:hover { background:#444; }
+  #switcher .label { padding:0 14px; white-space:nowrap; }
+  #toast { position:fixed; left:50%; bottom:70px; transform:translateX(-50%); background:#ff3bd4; color:#111; padding:8px 14px; border-radius:8px;
+    font:600 13px -apple-system,system-ui,sans-serif; opacity:0; transition:opacity .2s; pointer-events:none; z-index:99; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="switcher">
+  <button id="prev" aria-label="Previous variant">←</button>
+  <span class="label" id="label"></span>
+  <button id="next" aria-label="Next variant">→</button>
+</div>
+
+<script>
+// ---------- one fake sample Episode, shared by every variant ----------
+const EP = {
+  show: 'Slow Signals',
+  number: 214,
+  title: "Why your attention isn't broken",
+  duration: '3h 12m',
+  date: 'Nov 28, 2026',
+  speakers: { M: { name: 'Maya Ortiz', role: 'host' }, T: { name: 'Theo Lambert', role: 'guest' } },
+  transcript: [
+    ['00:00:14','M',"Welcome back to Slow Signals. Today I'm sitting down with Theo Lambert, who has spent fifteen years studying how people pay attention."],
+    ['00:00:31','T',"Thanks for having me. I should say up front, I don't think attention is broken. I think we built rooms that are very loud."],
+    ['00:01:02','M',"Loud rooms. Say more about that."],
+    ['00:01:09','T',"Every app on your phone is a room with someone shouting. Your brain is doing exactly what it should. It turns toward the noise."],
+    ['00:04:47','M',"So when people say they can't read a book anymore…"],
+    ['00:04:52','T',"They can. They just need about twenty minutes of quiet before it feels good. Most people quit at minute six."],
+    ['00:18:20','T',"The fix that worked best in our studies was boring. Put the phone in another room. Not face down. Another room."],
+    ['00:18:41','M',"That's it?"],
+    ['00:18:43','T',"That's most of it. Distance beats willpower almost every time."],
+    ['01:12:30','T',"Kids copy what we do, not what we say. If the adults are always half-looking at a screen, that's the lesson."],
+    ['02:41:10','T',"If I could leave one idea, it's this: protect one quiet hour a day, and guard it like a meeting."],
+  ],
+  summary: [
+    ["Attention isn't broken. The places we spend it are just very loud.", '00:00:31'],
+    ['Deep focus takes about 20 minutes to warm up. Most people give up around minute six.', '00:04:52'],
+    ['What worked best in his studies: phone in another room. Distance beats willpower.', '00:18:20'],
+    ['Kids learn attention habits by copying adults, not by being told.', '01:12:30'],
+    ['Takeaway: protect one quiet hour a day, like a meeting.', '02:41:10'],
+  ],
+  chat: {
+    q: 'What did he say actually works for focusing better?',
+    a: [ 'The simplest thing: put your phone in another room, not just face down ', ['00:18:20'],
+         '. He says distance beats willpower almost every time ', ['00:18:43'],
+         '. He also says to give yourself about 20 minutes before deciding focus isn\'t working ', ['00:04:52'], '.' ],
+  },
+};
+
+// helpers
+const ts = t => `<span class="ts" data-t="${t}">${t}</span>`;
+const answer = () => EP.chat.a.map(x => Array.isArray(x) ? ts(x[0]) : x).join('');
+const sp = k => EP.speakers[k];
+const initials = n => n.split(' ').map(w => w[0]).join('');
+
+// ---------- Variant A: Reading Room ----------
+function VariantA(){
+  return `<div class="A"><div class="wrap">
+    <div class="kicker">${EP.show} · Episode ${EP.number}</div>
+    <h1>${EP.title}</h1>
+    <div class="meta">${sp('M').name} with ${sp('T').name} · ${EP.duration} · ${EP.date}</div>
+    <div class="video">▶ video</div>
+    <nav><span class="on">Summary</span><span>Transcript</span></nav>
+    <h2>In short</h2>
+    <ul class="summary">${EP.summary.map(([s,t]) => `<li>${s}${ts(t)}</li>`).join('')}</ul>
+    <h2>Transcript</h2>
+    ${EP.transcript.map(([t,k,txt]) => `<div class="seg"><div class="who">${sp(k).name}${ts(t)}</div><p>${txt}</p></div>`).join('')}
+  </div>
+  <aside class="drawer">
+    <header>Ask about this Episode</header>
+    <div class="msgs"><div class="q">${EP.chat.q}</div><div class="a">${answer()}</div></div>
+    <input placeholder="Ask a question…">
+  </aside></div>`;
+}
+VariantA.label = 'Reading Room — calm, warm paper, serif, roomy';
+
+// ---------- Variant B: Studio ----------
+function VariantB(){
+  const tl = [[3,'s1'],[5,'s2'],[2,'s1'],[8,'s2'],[1,'s1'],[6,'s2'],[2,'s1'],[9,'s2'],[3,'s1'],[4,'s2'],[2,'s1'],[7,'s2']];
+  return `<div class="B">
+    <div class="top"><span class="logo">pod_convo</span>
+      <span class="crumb">${EP.show} / <b>#${EP.number} ${EP.title}</b></span>
+      <span class="pill">● ready · ${EP.duration}</span></div>
+    <div class="grid">
+      <div class="col"><h3>Transcript</h3>
+        <div class="video">▶ 00:18:20 / 03:12:04</div>
+        <div class="timeline">${tl.map(([w,c]) => `<i style="--w:${w};--c:var(--${c})"></i>`).join('')}</div>
+        <div class="legend"><span><b style="background:var(--s1)"></b>${sp('M').name}</span><span><b style="background:var(--s2)"></b>${sp('T').name}</span></div>
+        <div class="scroll">${EP.transcript.map(([t,k,txt]) =>
+          `<div class="row">${ts(t)}<div><div class="who" style="color:var(--${k==='M'?'s1':'s2'})">${sp(k).name}</div><p>${txt}</p></div></div>`).join('')}</div>
+      </div>
+      <div class="col sum"><h3>Summary</h3>
+        <div class="scroll"><ul>${EP.summary.map(([s,t]) => `<li>${ts(t)}${s}</li>`).join('')}</ul></div>
+      </div>
+      <div class="col" style="border-right:0"><h3>Chat · claude</h3>
+        <div class="msg q"><span class="lbl">you</span>${EP.chat.q}</div>
+        <div class="msg"><span class="lbl">claude</span>${answer()}</div>
+        <div class="input"><input placeholder="Ask about this Episode…"><span>⌘↵</span></div>
+      </div>
+    </div></div>`;
+}
+VariantB.label = 'Studio — dark, dense, three panes, pro tool';
+
+// ---------- Variant C: Friendly ----------
+function VariantC(){
+  const col = k => k==='M' ? 'var(--s1)' : 'var(--s2)';
+  return `<div class="C"><div class="wrap">
+    <div class="head"><div class="thumb">▶</div><div>
+      <h1>${EP.title}</h1>
+      <div class="meta">${EP.show} · ep ${EP.number} · ${EP.duration}</div>
+      <div class="faces">${['M','T'].map(k => `<span class="face"><i style="background:${col(k)}">${initials(sp(k).name)}</i>${sp(k).name}</span>`).join('')}</div>
+    </div></div>
+    <div class="chat">
+      <div class="hello">Ask me anything about this Episode 👋</div>
+      <div class="bubble q">${EP.chat.q}</div>
+      <div class="bubble a">${answer()}</div>
+      <div class="sugg"><span>What's the main idea?</span><span>Any tips I can try today?</span><span>What did they disagree on?</span></div>
+      <div class="ask"><input placeholder="Type a question…"><button>Ask</button></div>
+    </div>
+    <div class="two">
+      <div class="card"><h2>The big points</h2>
+        ${EP.summary.map(([s,t],i) => `<div class="point"><span class="num">${i+1}</span><div>${s} ${ts(t)}</div></div>`).join('')}</div>
+      <div class="card"><h2>Transcript</h2>
+        ${EP.transcript.map(([t,k,txt]) => `<div class="seg"><span class="av" style="background:${col(k)}">${initials(sp(k).name)}</span><div><div class="who">${sp(k).name} ${ts(t)}</div><p>${txt}</p></div></div>`).join('')}</div>
+    </div>
+  </div></div>`;
+}
+VariantC.label = 'Friendly — bright, rounded, chat first';
+
+// ---------- switcher ----------
+const VARIANTS = { A: VariantA, B: VariantB, C: VariantC };
+const KEYS = Object.keys(VARIANTS);
+function current(){ const v = new URLSearchParams(location.search).get('variant'); return KEYS.includes(v) ? v : 'A'; }
+function render(){
+  const v = current();
+  document.getElementById('app').innerHTML = VARIANTS[v]();
+  document.getElementById('label').textContent = `${v} (${VARIANTS[v].label})`;
+  document.title = `Pod_Convo look & feel — ${v}`;
+  console.log('[prototype] variant', v, VARIANTS[v].label);
+}
+function go(step){
+  const i = (KEYS.indexOf(current()) + step + KEYS.length) % KEYS.length;
+  const u = new URL(location.href); u.searchParams.set('variant', KEYS[i]);
+  history.replaceState(null, '', u); render(); window.scrollTo(0,0);
+}
+document.getElementById('prev').onclick = () => go(-1);
+document.getElementById('next').onclick = () => go(1);
+addEventListener('keydown', e => {
+  const t = e.target; if (t.closest && t.closest('input,textarea,[contenteditable]')) return;
+  if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1);
+});
+let toastTimer;
+document.addEventListener('click', e => {
+  const s = e.target.closest('.ts'); if (!s) return;
+  const el = document.getElementById('toast');
+  el.textContent = `Would jump the video to ${s.dataset.t}`; el.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.style.opacity = 0, 1400);
+});
+render();
+</script>
+</body>
+</html>
