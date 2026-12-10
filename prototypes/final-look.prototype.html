@@ -146,7 +146,9 @@ body[data-v=B] .banner{justify-content:center}
 body[data-v=B] .banner .btn{margin-left:8px}
 
 /* ───────── HOME ───────── */
-.home{flex:1;padding:0 0 120px}
+.home{flex:1;padding:0 0 120px;position:relative}
+.home>.amb{inset:-120px -120px auto -120px;height:1060px}
+.home>.top{position:sticky;top:0;background:color-mix(in srgb,var(--bg) 12%,transparent);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4)}
 .wrap{max-width:1180px;margin:0 auto;padding:0 28px}
 .hero{padding:28px 0 18px}
 body[data-v=B] .hero{padding:46px 0 26px;text-align:center}
@@ -743,9 +745,8 @@ function home(err){
     const working = lib.filter(e=>['working','queued','failed','waitnet'].includes(e.st));
     const ready = lib.filter(e=>e.st==='new'||e.sub==='Not opened yet');
     const shelves = SHOWS.map(([n])=>[n]);
-    body = `<div class="amb" style="background-image:url(${TB(EP.pc.id)})"></div>
-    <div class="home scroll"><div class="wrap">
-      <div class="hero"><h1>What are we listening to tonight?</h1>${pasteBox(err)}</div>
+    body = `<div class="home scroll">${topbar('home')}<div class="amb" style="background-image:url(${TB(EP.pc.id)})"></div><div class="wrap">
+      <div class="hero"><h1>What are we talking about tonight?</h1>${pasteBox(err)}</div>
       ${filters()}
       ${S.view==='list'?listView(lib):`
       <div class="cont">
@@ -770,12 +771,12 @@ function home(err){
   const toast = err
     ? `<div class="toast bad"><img src="${T(EP.dis.id)}" alt=""><div><b>Disney didn’t finish.</b><div class="muted">YouTube blocked the download.</div></div><button class="btn sm ghost">Open it</button></div>`
     : `<div class="toast"><img src="${T(EP.ai.id)}" alt=""><div><b>Added.</b> <span class="muted">Starts after LEGO.</span></div><button class="btn sm ghost">Open it</button></div>`;
-  return `<div class="app">${err?banners.full:''}${topbar('home')}${body}${toast}</div>`;
+  return `<div class="app">${err?banners.full:''}${isC()?'':topbar('home')}${body}${toast}</div>`;
 }
 
 /* ─────────────── HOME: empty + first Episode ─────────────── */
 function heroBlock(){
-  const h = isC() ? '<h1>What are we listening to tonight?</h1>' : S.v==='B' ? '<h1>Your Episodes</h1><p>Paste a link. Read it, ask it, keep the good bits.</p>' : '';
+  const h = isC() ? '<h1>What are we talking about tonight?</h1>' : S.v==='B' ? '<h1>Your Episodes</h1><p>Paste a link. Read it, ask it, keep the good bits.</p>' : '';
   return `<div class="hero">${h}${pasteBox(false)}</div>`;
 }
 const HOW = `<div class="how">
@@ -785,7 +786,7 @@ const HOW = `<div class="how">
 function homeEmpty(){
   const amb = isC() ? `<div class="amb" style="background-image:url(${TB(EP.lex6.id)});opacity:.35"></div>` : '';
   const tries = [EP.lex6, EP.lego, EP.pc, EP.hub];
-  return `<div class="app">${topbar('home')}${amb}<div class="home scroll"><div class="wrap">${heroBlock()}${HOW}
+  return `<div class="app">${isC()?'':topbar('home')}<div class="home scroll">${isC()?topbar('home'):''}${amb}<div class="wrap">${heroBlock()}${HOW}
     <h3 class="tryh">Not sure where to start? <span>Try one of these (idea: a few hand-picked Episodes shipped with the app)</span></h3>
     <div class="four">${tries.map(e=>`<div class="card"><div class="thumb"><img src="${T(e.id)}" alt=""><span class="dur">${clock(e.dur)}</span></div><div class="meta"><div class="show">${e.show}</div><div class="t">${e.title}</div></div><button class="btn sm ghost addthis">${ic('plus',13)}Add this</button></div>`).join('')}</div>
   </div></div></div>`;
@@ -803,7 +804,7 @@ function homeFirst(){
         <div class="bacts"><span class="pill w">${ic('play',12)}Open it now</span></div></div></div>
         <div class="now"><h3>While you wait</h3>${tips}<div class="allset"><span><i></i>Models ready</span><span><i></i>Claude signed in</span><span><i></i>Episodes saved to ~/Pod_Convo</span></div></div></div>`
     : `<div class="four" style="margin-bottom:34px">${card({...e,st:'working',step:'Making the Transcript',pct:46,left:'about 3 min left'})}<div class="hw" style="grid-column:span 3"><b>While you wait</b>${tips}</div></div>`;
-  return `<div class="app">${topbar('home')}${amb}<div class="home scroll"><div class="wrap">${heroBlock()}${body}</div></div>
+  return `<div class="app">${isC()?'':topbar('home')}<div class="home scroll">${isC()?topbar('home'):''}${amb}<div class="wrap">${heroBlock()}${body}</div></div>
     <div class="toast"><img src="${T(e.id)}" alt=""><div><b>Added.</b> <span class="muted">Your first Episode is on its way.</span></div><button class="btn sm ghost">Open it</button></div></div>`;
 }
 
