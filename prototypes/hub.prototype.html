@@ -202,8 +202,15 @@ body.light{--bg:#efede7;--panel:#e7e4dc;--ink:#1d1c1a;--muted:#6f6b63;--dim:#aaa
 .vb .top .art{width:28px;height:28px;border-radius:8px}
 .vb .top .tt{font-size:14px;font-weight:600}
 .vb .top .r{margin-left:auto;display:flex;gap:6px;align-items:center}
-.vb .split{flex:1;display:grid;grid-template-columns:minmax(380px,42%) 1fr;min-height:0}
-.vb .left{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.vb .split{flex:1;display:grid;grid-template-columns:var(--lw,42%) 9px minmax(0,1fr);min-height:0}
+.vb .left{display:flex;flex-direction:column;min-height:0;min-width:0}
+.vb .divider{position:relative;cursor:col-resize;display:flex;justify-content:center;touch-action:none}
+.vb .divider::before{content:"";width:1px;height:100%;background:var(--line);transition:background .15s,width .15s}
+.vb .divider::after{content:"";position:absolute;top:50%;left:50%;width:5px;height:36px;margin:-18px 0 0 -2.5px;border-radius:3px;background:var(--dim);opacity:0;transition:opacity .15s}
+.vb .divider:hover::before,.vb .divider.drag::before{width:3px;background:var(--accent)}
+.vb .divider:hover::after,.vb .divider.drag::after{opacity:1}
+body.dragging{cursor:col-resize;user-select:none}
+body.dragging iframe,body.dragging .video{pointer-events:none}
 .vb .left .video{margin:16px 16px 0}
 .vb .seg2{display:flex;gap:4px;padding:12px 16px 4px;flex:none}
 .vb .seg2 button{height:30px;padding:0 12px;border-radius:999px;font-size:13px;color:var(--muted)}
@@ -369,7 +376,7 @@ const S = {
   v: (new URLSearchParams(location.search).get('variant') || 'A').toUpperCase(),
   theme:'dark', at:t('0:18:20'), playing:false,
   chat:'c3', aView:'chat', bLeft:'summary', tx:false, pipMin:false,
-  ver:3, verMenu:false, chatsMenu:false, moreMent:false, thinking:false,
+  bWidth:42, ver:3, verMenu:false, chatsMenu:false, moreMent:false, thinking:false,
 };
 if (!VARIANTS.some(v => v[0] === S.v)) S.v = 'A';
 const curChat = () => CHATS.find(c => c.id === S.chat);
@@ -488,7 +495,7 @@ function VariantB(){
     <div class="top"><button class="iconbtn">${ic('back',16)}</button><span class="art" style="--h1:${EP.hue[0]};--h2:${EP.hue[1]}"></span>
       <span class="tt">${esc(EP.title)}</span><span class="muted" style="font-size:13px">${esc(EP.show)} · #${EP.n} · ${EP.host} with ${EP.guest}</span>
       <span class="r"><button class="gbtn ghost" data-act="bkept">${ic('keep',14)}Kept answers · ${KEPT.length}</button></span></div>
-    <div class="split">
+    <div class="split" style="--lw:${S.bWidth}%">
       <section class="left">
         ${video()}
         <div class="seg2">
@@ -498,6 +505,7 @@ function VariantB(){
         </div>
         <div class="lscroll" data-sk="b-left">${S.bLeft==='summary' ? summaryAll() : S.bLeft==='kept' ? keptList() : `<div class="tr">${transcript()}</div>`}</div>
       </section>
+      <div class="divider" data-divider title="Drag to resize · double-click to reset" role="separator" aria-orientation="vertical"></div>
       <section class="right">
         <div class="chead">
           <div class="menu chats"><button class="gbtn ghost ${S.chatsMenu?'on':''}" data-act="chatsmenu" style="font-weight:600;color:var(--ink)">${ic('chat',14)}${esc(c.title)} ${ic('down',12)}</button>
@@ -612,6 +620,16 @@ document.addEventListener('keydown', e => {
   if (e.target.closest('input,textarea,[contenteditable]')) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ const i = VARIANTS.findIndex(v => v[0] === S.v), n = VARIANTS.length; setVariant(VARIANTS[(i + (e.key === 'ArrowRight' ? 1 : -1) + n) % n][0]); }
 });
+// B: drag the middle line to resize (left side kept between 25% and 70%)
+document.addEventListener('pointerdown', e => {
+  const dv = e.target.closest('[data-divider]'); if (!dv) return;
+  e.preventDefault(); const split = dv.parentElement, box = split.getBoundingClientRect();
+  dv.classList.add('drag'); document.body.classList.add('dragging');
+  const move = ev => { S.bWidth = Math.round(Math.min(70, Math.max(25, (ev.clientX - box.left) / box.width * 100)) * 10) / 10; split.style.setProperty('--lw', S.bWidth + '%'); };
+  const up = () => { dv.classList.remove('drag'); document.body.classList.remove('dragging'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+document.addEventListener('dblclick', e => { if (e.target.closest('[data-divider]')) { S.bWidth = 42; render(); } });
 // hover quote on ▶ chips
 document.addEventListener('mouseover', e => { const c = e.target.closest('.chip'); const tip = $('#tip');
   if (!c){ tip.style.display = 'none'; return; }
