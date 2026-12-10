@@ -1,0 +1,371 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Round 3 of "What should Pod_Convo look and feel like?" (issue #3).
+  Built from the research in "What do the best chat-first apps look like today?" (issue #16,
+  branch research/chat-first-apps). Chat is the main part in every version.
+  Switch with ?variant=A|B|C, the bottom bar, or ← →. Fake sample Episode.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod_Convo look — round 3 (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input{font:inherit;color:inherit;background:none;border:0;outline:none}
+svg{display:block;flex:none}
+.sans{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif}
+.serif{font-family:"Source Serif 4",Georgia,serif}
+
+/* ---------- shared bits, coloured per variant through tokens ---------- */
+.app{height:100vh;background:var(--bg);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+.app ::selection{background:var(--accent);color:var(--on-accent)}
+.muted{color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--chip);color:var(--chip-ink);font:600 12px/1 -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;vertical-align:2px;margin:0 2px;transition:background .15s}
+.chip:hover,.chip.on{background:var(--accent);color:var(--on-accent)}
+.chip svg{width:9px;height:9px}
+.user{align-self:flex-end;max-width:78%;background:var(--bubble);color:var(--ink);padding:10px 16px;border-radius:20px;margin:28px 0 18px}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-bottom:10px}
+.status i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.answer{font-size:var(--answer-size,16px);line-height:1.7;max-width:66ch}
+.answer b{font-weight:600}
+.moments{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 10px}
+.mcard{text-align:left;border-radius:12px;background:var(--card);padding:10px 12px;transition:background .15s}
+.mcard:hover{background:var(--card-hover)}
+.mcard .top{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted);margin-bottom:4px}
+.mcard .top b{color:var(--ink);font-weight:600}
+.mcard p{font-size:13px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.acts{display:flex;gap:4px;margin-top:6px}
+.act{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:13px;color:var(--muted);transition:background .15s,color .15s}
+.act:hover{background:var(--card);color:var(--ink)}
+.act.kept{color:var(--accent)}
+.act svg{width:15px;height:15px}
+.sugg{display:flex;flex-wrap:wrap;gap:8px}
+.sg{height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);font-size:14px;color:var(--ink);transition:background .15s,border-color .15s}
+.sg:hover{background:var(--card);border-color:transparent}
+.send{width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.send svg{width:17px;height:17px}
+.note{border-radius:14px;background:var(--card);padding:12px 14px;margin-bottom:10px;animation:pop .35s cubic-bezier(.2,.9,.3,1)}
+.note h4{font-size:14px;font-weight:600;line-height:1.35;margin-bottom:4px}
+.note p{font-size:13px;line-height:1.45;color:var(--muted);margin-bottom:8px}
+@keyframes pop{from{transform:translateY(6px);opacity:.3}to{transform:none;opacity:1}}
+.empty-note{font-size:13px;color:var(--muted);line-height:1.5}
+.tline{display:grid;grid-template-columns:52px 1fr;gap:0 10px;padding:8px 10px;border-radius:10px;cursor:pointer;color:var(--dim);transition:color .2s,background .2s}
+.tline:hover{background:var(--card)}
+.tline .tt{font-size:12px;font-variant-numeric:tabular-nums;padding-top:3px}
+.tline .sp{font-size:12px;font-weight:600;display:block}
+.tline.now{color:var(--ink)}
+.tline.now .tt{color:var(--accent)}
+.iconbtn{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);transition:background .15s,color .15s}
+.iconbtn:hover{background:var(--card);color:var(--ink)}
+.iconbtn svg{width:18px;height:18px}
+.pop{position:fixed;z-index:50;width:300px;border-radius:14px;background:var(--pop);color:var(--pop-ink);padding:12px 14px;box-shadow:0 12px 32px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.12);font-size:13px;line-height:1.5;pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
+.pop.show{opacity:1;transform:none}
+.pop .who{font-weight:600;margin-bottom:4px;display:flex;gap:8px}
+.pop .who span{opacity:.6;font-variant-numeric:tabular-nums}
+.pop .hint{margin-top:8px;opacity:.6;font-size:12px}
+.toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-8px);background:var(--pop);color:var(--pop-ink);padding:8px 14px;border-radius:999px;font-size:13px;opacity:0;transition:.2s;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* =================== A — Midnight column (ChatGPT / Claude / Granola) =================== */
+.vA{--bg:#0d0d0e;--ink:#ececec;--muted:#8e8e93;--dim:#6a6a70;--line:#2a2a2e;--card:#1a1a1c;--card-hover:#232326;--bubble:#232326;--chip:#2a2a2e;--chip-ink:#ececec;--accent:#ff8a4c;--on-accent:#1a0d05;--pop:#f4f4f5;--pop-ink:#111}
+.vA .topbar{position:absolute;inset:0 0 auto 0;height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;z-index:5;background:linear-gradient(var(--bg) 60%,transparent)}
+.vA .ep{display:flex;align-items:center;gap:10px;font-size:14px}
+.vA .thumb{width:36px;height:24px;border-radius:6px;background:linear-gradient(135deg,#3a2a22,#8a5a3c)}
+.vA .ep b{font-weight:600}
+.vA .topbar .r{margin-left:auto;display:flex;gap:4px}
+.vA .wrap{display:flex;height:100%}
+.vA .scroll{flex:1;overflow:auto;padding:72px 24px 170px}
+.vA .col{max-width:720px;margin:0 auto;display:flex;flex-direction:column}
+.vA .rail{width:0;overflow:hidden;transition:width .3s cubic-bezier(.2,.9,.3,1);border-left:1px solid transparent}
+.vA .rail.open{width:320px;border-left-color:var(--line)}
+.vA .rail .in{width:320px;padding:68px 18px 20px}
+.vA .rail h3{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:12px;display:flex;justify-content:space-between}
+.vA .dock{position:absolute;left:0;right:0;bottom:22px;display:flex;justify-content:center;gap:10px;padding:0 24px;pointer-events:none;transition:right .3s}
+.vA .rail.open~.dock{right:320px}
+.vA .dock>*{pointer-events:auto}
+.vA .np{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 8px;border-radius:999px;background:#1c1c1f;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.vA .np .play{width:40px;height:40px;border-radius:50%;background:#2c2c30;display:grid;place-items:center}
+.vA .np .play svg{width:14px;height:14px}
+.vA .np .t{font-size:13px;font-variant-numeric:tabular-nums}
+.vA .np .bar{width:80px;height:3px;border-radius:2px;background:#333;overflow:hidden}
+.vA .np .bar i{display:block;height:100%;background:var(--accent)}
+.vA .ask{flex:1;max-width:620px;display:flex;align-items:center;gap:10px;height:56px;padding:0 11px 0 22px;border-radius:999px;background:#1c1c1f;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.vA .ask input{flex:1;font-size:15px}
+.vA .ask input::placeholder{color:var(--muted)}
+.vA .start{min-height:calc(100vh - 260px);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:20px}
+.vA .start .cover{width:168px;height:94px;border-radius:14px;background:linear-gradient(135deg,#3a2a22,#a2683f);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.vA .start h1{font-size:30px;font-weight:600;letter-spacing:-.02em}
+.vA .start .sub{color:var(--muted);margin-top:-12px}
+.vA .start .sugg{justify-content:center;max-width:620px}
+
+/* =================== B — Daylight notebook (NotebookLM / Perplexity) =================== */
+.vB{--bg:#efede7;--ink:#1d1c1a;--muted:#77736b;--dim:#a19c92;--line:#dcd8ce;--card:#f4f2ec;--card-hover:#ebe8e0;--bubble:#ebe8e0;--chip:#e6efe9;--chip-ink:#1f5f47;--accent:#1f6b4f;--on-accent:#fff;--pop:#1d1c1a;--pop-ink:#f4f2ec;--answer-size:18px}
+.vB .frame{display:grid;grid-template-columns:var(--left,340px) 1fr var(--right,300px);gap:10px;height:100%;padding:10px;transition:grid-template-columns .3s cubic-bezier(.2,.9,.3,1)}
+.vB .panel{background:#fbfaf7;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.vB .ph{height:52px;display:flex;align-items:center;gap:8px;padding:0 10px 0 18px;font-size:13px;font-weight:600;color:var(--muted);flex:none}
+.vB .ph .r{margin-left:auto}
+.vB .video{margin:0 14px;aspect-ratio:16/9;border-radius:12px;background:linear-gradient(135deg,#3b4a3f,#9aa58a);display:grid;place-items:center;position:relative}
+.vB .video .pl{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center;color:#1d1c1a}
+.vB .video .pl svg{width:16px;height:16px}
+.vB .video .tc{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:2px 8px;border-radius:999px;font-variant-numeric:tabular-nums}
+.vB .meta{padding:12px 18px 8px}
+.vB .meta h2{font:600 19px/1.25 "Source Serif 4",serif}
+.vB .meta p{font-size:13px;color:var(--muted);margin-top:2px}
+.vB .tlist{overflow:auto;padding:4px 8px 16px;flex:1;min-height:0;position:relative;-webkit-mask-image:linear-gradient(transparent,#000 28px);mask-image:linear-gradient(transparent,#000 28px)}
+.vB .tline{font-size:14px;line-height:1.5}
+.vB .tline p{font-family:"Source Serif 4",serif;font-size:15px}
+.vB .chat{position:relative}
+.vB .cscroll{flex:1;overflow:auto;padding:8px 40px 24px}
+.vB .ccol{max-width:700px;margin:0 auto;display:flex;flex-direction:column}
+.vB .answer{font-family:"Source Serif 4",serif}
+.vB .composer{margin:0 24px 20px;border-radius:20px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.06),0 0 0 1px var(--line);padding:12px 12px 10px 18px;flex:none}
+.vB .composer input{width:100%;font-size:15px;padding:4px 0 10px}
+.vB .composer input::placeholder{color:var(--dim)}
+.vB .composer .row{display:flex;align-items:center;gap:8px}
+.vB .composer .src{font-size:12px;color:var(--muted);background:var(--card);border-radius:999px;padding:4px 10px}
+.vB .composer .send{margin-left:auto}
+.vB .csugg{display:flex;gap:8px;overflow:hidden;padding:0 24px 10px;flex:none}
+.vB .csugg .sg{white-space:nowrap;height:32px;font-size:13px;background:#fff}
+.vB .start{padding:36px 0 10px}
+.vB .start h1{font:500 34px/1.15 "Source Serif 4",serif;letter-spacing:-.01em}
+.vB .start p{font-family:"Source Serif 4",serif;font-size:17px;color:#45423c;margin:12px 0 0;max-width:62ch}
+.vB .notes{overflow:auto;padding:4px 14px 16px;flex:1}
+.vB .note{background:#fff;box-shadow:0 0 0 1px var(--line)}
+.vB .collapsed .hide{display:none}
+
+/* =================== C — Player + transcript (Snipd / Perplexity dark) =================== */
+.vC{--bg:#141416;--ink:#f2f2f3;--muted:#8b8b92;--dim:#5d5d64;--line:#26262a;--card:#1d1d20;--card-hover:#252529;--bubble:#26262b;--chip:#1f2b27;--chip-ink:#7ee2b8;--accent:#4fd1a1;--on-accent:#06261a;--pop:#f2f2f3;--pop-ink:#111}
+.vC .grid{display:grid;grid-template-columns:1fr 440px;height:100%}
+.vC .main{display:flex;flex-direction:column;min-width:0}
+.vC .player{display:flex;align-items:center;gap:14px;height:72px;padding:0 24px;border-bottom:1px solid var(--line);flex:none}
+.vC .player .art{width:64px;height:40px;border-radius:8px;background:linear-gradient(135deg,#1f3b33,#4fd1a1)}
+.vC .player .ti b{display:block;font-size:14px;font-weight:600}
+.vC .player .ti span{font-size:12px;color:var(--muted)}
+.vC .player .ctl{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.vC .player .pp{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center}
+.vC .player .pp svg{width:13px;height:13px}
+.vC .player .bar{width:220px;height:4px;border-radius:2px;background:#2a2a2e;overflow:hidden}
+.vC .player .bar i{display:block;height:100%;background:var(--ink)}
+.vC .cscroll{flex:1;overflow:auto;padding:10px 32px 20px}
+.vC .ccol{max-width:700px;margin:0 auto;display:flex;flex-direction:column}
+.vC .composer{margin:0 32px 22px;display:flex;align-items:center;gap:10px;height:54px;padding:0 10px 0 20px;border-radius:16px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);flex:none}
+.vC .composer input{flex:1}
+.vC .composer input::placeholder{color:var(--muted)}
+.vC .side{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.vC .tabs{display:flex;gap:4px;padding:16px 16px 8px;flex:none}
+.vC .tab{height:32px;padding:0 14px;border-radius:999px;font-size:13px;color:var(--muted)}
+.vC .tab.on{background:var(--card);color:var(--ink)}
+.vC .tab em{font-style:normal;color:var(--accent);margin-left:4px}
+.vC .sbody{flex:1;overflow:auto;padding:6px 10px 20px;min-height:0;position:relative;-webkit-mask-image:linear-gradient(transparent,#000 28px);mask-image:linear-gradient(transparent,#000 28px)}
+.vC .tline p{font-family:"Source Serif 4",serif;font-size:16px;line-height:1.55}
+.vC .tline.now p{color:#fff}
+.vC .start{padding:48px 0 10px}
+.vC .start h1{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-bottom:6px}
+.vC .start p{color:var(--muted);margin-bottom:22px}
+
+/* ---------- prototype chrome (not part of any design) ---------- */
+#proto{position:fixed;right:12px;bottom:12px;z-index:99;display:flex;align-items:center;gap:6px;background:#111;color:#fff;border-radius:999px;padding:5px;font:500 12px/1 -apple-system,system-ui,sans-serif;border:2px dashed #ff3bd4;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+#proto button{background:#2a2a2a;color:#fff;height:28px;min-width:28px;padding:0 10px;border-radius:999px}
+#proto .lbl{padding:0 8px;white-space:nowrap}
+.vA~#proto,.vB~#proto,.vC~#proto{}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="pop" id="pop"></div>
+<div class="toast" id="toast"></div>
+<div id="proto">
+  <button id="prev" aria-label="Previous version">←</button>
+  <span class="lbl" id="plabel"></span>
+  <button id="next" aria-label="Next version">→</button>
+  <button id="stateBtn"></button>
+</div>
+<script>
+// ---------------- fake sample Episode ----------------
+const SP = {M:{name:'Maya Ortiz',role:'Host'}, T:{name:'Theo Lambert',role:'Guest'}};
+const EP = {show:'Slow Signals', n:214, title:"Why your attention isn't broken", len:'3:12:04'};
+const TR = [
+  ['00:00:14','M',"Welcome back to Slow Signals. Today I'm sitting down with Theo Lambert, who has spent fifteen years studying how people pay attention."],
+  ['00:00:31','T',"I should say up front, I don't think attention is broken. I think we built rooms that are very loud."],
+  ['00:01:09','T',"Every app on your phone is a room with someone shouting. Your brain turns toward the noise."],
+  ['00:04:47','M',"So when people say they can't read a book anymore…"],
+  ['00:04:52','T',"They can. They just need about twenty minutes of quiet before it feels good. Most people quit at minute six."],
+  ['00:18:20','T',"The fix that worked best in our studies was boring. Put the phone in another room. Not face down. Another room."],
+  ['00:18:41','M',"That's it?"],
+  ['00:18:43','T',"That's most of it. Distance beats willpower almost every time."],
+  ['01:12:30','T',"Kids copy what we do, not what we say. If the adults are always half-looking at a screen, that's the lesson."],
+  ['02:41:10','T',"If I could leave one idea, it's this: protect one quiet hour a day, and guard it like a meeting."],
+];
+const LINE = Object.fromEntries(TR.map(([t,s,q]) => [t,{s,q}]));
+const short = t => t.replace(/^00:/,'').replace(/^0/,'');
+const QA = {
+  "What did he say actually works for focusing better?": {
+    status:'Read the Transcript · found 3 moments',
+    a:[['b','Put your phone in another room — not just face down.'],' That was the fix that worked best in his studies ',['t','00:18:20'],'. He says distance beats willpower almost every time ',['t','00:18:43'],'. And give it about twenty minutes before deciding focus isn\'t working; most people quit at minute six ',['t','00:04:52'],'.'],
+    m:['00:18:20','00:18:43','00:04:52'], note:'Phone in another room. Distance beats willpower. Give it 20 minutes.'},
+  "What's the one big idea?": {
+    status:'Read the Transcript · found 2 moments',
+    a:[['b','Your attention isn\'t broken — the places you spend it are loud.'],' Theo opens with it ',['t','00:00:31'],' and closes on the practical version: protect one quiet hour a day ',['t','02:41:10'],'.'],
+    m:['00:00:31','02:41:10'], note:'Attention isn\'t broken; the rooms are loud. Guard one quiet hour a day.'},
+  "What did they say about kids?": {
+    status:'Read the Transcript · found 1 moment',
+    a:[['b','Kids copy what adults do, not what they say.'],' If the adults are always half-looking at a screen, that\'s the lesson they learn ',['t','01:12:30'],'.'],
+    m:['01:12:30'], note:'Kids copy what adults do, not what they say.'},
+  "How long does focus take to kick in?": {
+    status:'Read the Transcript · found 1 moment',
+    a:[['b','About twenty minutes.'],' Theo says reading feels good after roughly twenty minutes of quiet, but most people give up at minute six ',['t','00:04:52'],'.'],
+    m:['00:04:52'], note:'Focus takes ~20 minutes to warm up; most quit at minute six.'},
+};
+const SUGG = Object.keys(QA).slice(1);
+const FIRST_Q = "What did he say actually works for focusing better?";
+
+// ---------------- state ----------------
+const S = {msgs:[], kept:[], at:'00:18:20', rail:true, left:true, tab:'transcript'};
+function reset(view){
+  S.msgs = view==='start' ? [] : [FIRST_Q];
+  S.kept = view==='start' ? [] : [FIRST_Q];
+}
+reset(new URLSearchParams(location.search).get('state')==='start' ? 'start' : 'chat');
+
+// ---------------- icons ----------------
+const I = {
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  keep:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+  kept:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
+  panel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg>',
+  panelL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
+  text:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  spark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg>',
+};
+
+// ---------------- shared renderers ----------------
+const chip = t => `<button class="chip${S.at===t?' on':''}" data-t="${t}">${I.play}${short(t)}</button>`;
+function answerHTML(q){
+  return QA[q].a.map(x => typeof x==='string' ? x : x[0]==='b' ? `<b>${x[1]}</b>` : chip(x[1])).join('');
+}
+function momentsHTML(q){
+  return `<div class="moments">${QA[q].m.map(t => `<button class="mcard" data-t="${t}"><div class="top"><b>${SP[LINE[t].s].name}</b>${short(t)}</div><p>${LINE[t].q}</p></button>`).join('')}</div>`;
+}
+function turnHTML(q){
+  const k = S.kept.includes(q);
+  return `<div class="user">${q}</div>
+    <div class="status"><i></i>${QA[q].status}</div>
+    <div class="answer">${answerHTML(q)}</div>
+    ${momentsHTML(q)}
+    <div class="acts"><button class="act${k?' kept':''}" data-keep="${q}">${k?I.kept:I.keep}${k?'Kept':'Keep'}</button><button class="act">${I.copy}Copy</button></div>`;
+}
+function notesHTML(){
+  if(!S.kept.length) return `<p class="empty-note">Answers you keep land here, with their time links.</p>`;
+  return S.kept.slice().reverse().map(q => `<div class="note"><h4>${q}</h4><p>${QA[q].note}</p>${QA[q].m.map(chip).join('')}</div>`).join('');
+}
+function transcriptHTML(){
+  return TR.map(([t,s,q]) => `<div class="tline${S.at===t?' now':''}" data-t="${t}"><span class="tt">${short(t)}</span><div><span class="sp">${SP[s].name}</span><p>${q}</p></div></div>`).join('');
+}
+const suggHTML = list => list.map(q => `<button class="sg" data-ask="${q}">${q}</button>`).join('');
+
+// ---------------- Variant A: Midnight column ----------------
+function A(){
+  const body = S.msgs.length
+    ? `<div class="col">${S.msgs.map(turnHTML).join('')}</div>`
+    : `<div class="col start"><div class="cover"></div><div><h1>What do you want to know?</h1></div><p class="sub">${EP.title} · ${EP.show} · ${EP.len}</p><div class="sugg">${suggHTML([FIRST_Q,...SUGG])}</div></div>`;
+  return `<div class="app vA" style="position:relative">
+    <div class="topbar"><div class="ep"><span class="thumb"></span><b>${EP.title}</b><span class="muted">${EP.show}</span></div>
+      <div class="r"><button class="iconbtn" title="Transcript">${I.text}</button><button class="iconbtn" data-rail title="Kept notes">${I.panel}</button></div></div>
+    <div class="wrap"><div class="scroll">${body}</div>
+      <aside class="rail${S.rail?' open':''}"><div class="in"><h3>Kept <span>${S.kept.length}</span></h3>${notesHTML()}</div></aside>
+      <div class="dock">
+        <div class="np"><button class="play">${I.play}</button><span class="t">${short(S.at)}</span><span class="bar"><i style="width:${pct(S.at)}%"></i></span><span class="t muted">${EP.len}</span></div>
+        <form class="ask" data-form><input placeholder="Ask about this Episode"><button class="send" aria-label="Ask">${I.up}</button></form>
+      </div></div></div>`;
+}
+A.label = 'A · Midnight column';
+
+// ---------------- Variant B: Daylight notebook ----------------
+function B(){
+  const body = S.msgs.length ? S.msgs.map(turnHTML).join('') :
+    `<div class="start"><h1>${EP.title}</h1><p>Theo Lambert argues our attention works fine; it's the places we spend it that are too loud. Ask anything — every answer links back to the moment it was said.</p></div>`;
+  const cols = `--left:${S.left?'340px':'52px'};--right:${S.rail?'300px':'52px'}`;
+  return `<div class="app vB"><div class="frame" style="${cols}">
+    <section class="panel ${S.left?'':'collapsed'}"><div class="ph"><span class="hide">Episode</span><button class="iconbtn r" data-left>${I.panelL}</button></div>
+      <div class="hide" style="display:${S.left?'contents':'none'}"><div class="video"><div class="pl">${I.play}</div><span class="tc">${short(S.at)} / ${EP.len}</span></div>
+      <div class="meta"><h2>${EP.title}</h2><p>${EP.show} · ${SP.M.name} with ${SP.T.name}</p></div>
+      <div class="tlist">${transcriptHTML()}</div></div></section>
+    <section class="panel chat"><div class="ph">Chat</div><div class="cscroll"><div class="ccol">${body}</div></div>
+      <div class="csugg">${suggHTML(S.msgs.length?SUGG:[FIRST_Q,...SUGG])}</div>
+      <form class="composer" data-form><input placeholder="Ask about this Episode…"><div class="row"><span class="src">Transcript · 3h 12m</span><span class="src">2 speakers</span><button class="send" aria-label="Ask">${I.up}</button></div></form></section>
+    <section class="panel ${S.rail?'':'collapsed'}"><div class="ph"><span class="hide">Kept · ${S.kept.length}</span><button class="iconbtn r" data-rail>${I.panel}</button></div>
+      <div class="notes" style="display:${S.rail?'block':'none'}">${notesHTML()}</div></section>
+  </div></div>`;
+}
+B.label = 'B · Daylight notebook';
+
+// ---------------- Variant C: Player + transcript ----------------
+function C(){
+  const body = S.msgs.length ? S.msgs.map(turnHTML).join('') :
+    `<div class="start"><h1>Ask this Episode anything</h1><p>3 hours 12 minutes, read for you. Answers link to the exact moment.</p><div class="sugg">${suggHTML([FIRST_Q,...SUGG])}</div></div>`;
+  return `<div class="app vC"><div class="grid">
+    <section class="main">
+      <div class="player"><span class="art"></span><div class="ti"><b>${EP.title}</b><span>${EP.show} · ${SP.M.name} with ${SP.T.name}</span></div>
+        <div class="ctl">${short(S.at)}<span class="bar"><i style="width:${pct(S.at)}%"></i></span>${EP.len}<button class="pp">${I.play}</button></div></div>
+      <div class="cscroll"><div class="ccol">${body}</div></div>
+      <form class="composer" data-form><input placeholder="Ask about this Episode…"><button class="send" aria-label="Ask">${I.up}</button></form>
+    </section>
+    <aside class="side"><div class="tabs"><button class="tab${S.tab==='transcript'?' on':''}" data-tab="transcript">Transcript</button><button class="tab${S.tab==='kept'?' on':''}" data-tab="kept">Kept<em>${S.kept.length}</em></button></div>
+      <div class="sbody">${S.tab==='transcript'?transcriptHTML():notesHTML()}</div></aside>
+  </div></div>`;
+}
+C.label = 'C · Player + transcript';
+
+function pct(t){const [h,m,s]=t.split(':').map(Number);return Math.round(((h*3600+m*60+s)/11524)*100);}
+
+// ---------------- switcher + wiring ----------------
+const V = {A,B,C}, KEYS = Object.keys(V);
+const cur = () => { const v = new URLSearchParams(location.search).get('variant'); return KEYS.includes(v)?v:'A'; };
+function render(){
+  const v = cur();
+  document.getElementById('root').innerHTML = V[v]();
+  document.getElementById('plabel').textContent = V[v].label;
+  document.getElementById('stateBtn').textContent = S.msgs.length ? 'Show start screen' : 'Show mid-chat';
+  const t = document.querySelector('.tline.now'); if(t){const p=t.parentElement; p.scrollTop=t.offsetTop-p.clientHeight/2+t.offsetHeight/2;}
+  console.log('[prototype]', v, JSON.stringify({msgs:S.msgs.length, kept:S.kept.length, at:S.at, rail:S.rail}));
+}
+function go(d){const i=(KEYS.indexOf(cur())+d+KEYS.length)%KEYS.length;const u=new URL(location.href);u.searchParams.set('variant',KEYS[i]);history.replaceState(null,'',u);render();}
+document.getElementById('prev').onclick=()=>go(-1);
+document.getElementById('next').onclick=()=>go(1);
+document.getElementById('stateBtn').onclick=()=>{reset(S.msgs.length?'start':'chat');render();};
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1);});
+
+let toastT; function toast(m){const el=document.getElementById('toast');el.textContent=m;el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),1500);}
+function ask(q){
+  if(!QA[q]) QA[q]={status:'Read the Transcript · found 1 moment',a:[['b','(Prototype answer.)'],' In the real app your own claude or codex answers here, grounded in the Transcript ',['t','00:00:31'],'.'],m:['00:00:31'],note:'Prototype answer.'};
+  S.msgs.push(q); render();
+  const sc=document.querySelector('.scroll,.cscroll'); if(sc) sc.scrollTop=sc.scrollHeight;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-t]'); if(t){S.at=t.dataset.t;render();toast(`Video jumps to ${short(S.at)}`);return;}
+  const k=e.target.closest('[data-keep]'); if(k){const q=k.dataset.keep;S.kept=S.kept.includes(q)?S.kept.filter(x=>x!==q):[...S.kept,q];if(!S.rail&&S.kept.includes(q)&&cur()!=='C')S.rail=true;render();return;}
+  const a=e.target.closest('[data-ask]'); if(a){ask(a.dataset.ask);return;}
+  if(e.target.closest('[data-rail]')){S.rail=!S.rail;render();return;}
+  if(e.target.closest('[data-left]')){S.left=!S.left;render();return;}
+  const tb=e.target.closest('[data-tab]'); if(tb){S.tab=tb.dataset.tab;render();return;}
+});
+document.addEventListener('submit',e=>{e.preventDefault();const v=e.target.querySelector('input').value.trim();if(v)ask(v);});
+// hover card on time chips
+const pop=document.getElementById('pop');
+document.addEventListener('mouseover',e=>{
+  const c=e.target.closest('.chip'); if(!c){pop.classList.remove('show');return;}
+  const L=LINE[c.dataset.t]; const r=c.getBoundingClientRect();
+  pop.innerHTML=`<div class="who">${SP[L.s].name}<span>${short(c.dataset.t)}</span></div>“${L.q}”<div class="hint">Click to play from here</div>`;
+  pop.style.left=Math.min(r.left,innerWidth-316)+'px'; pop.style.top=(r.bottom+8)+'px'; pop.classList.add('show');
+});
+render();
+</script>
+</body>
+</html>
