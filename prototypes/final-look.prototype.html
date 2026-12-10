@@ -590,7 +590,10 @@ body[data-v=B] .stopped h1{font-size:36px;font-weight:400}
 .stopped .re .spin{border-color:var(--line2);border-top-color:var(--muted)}
 
 /* ───────── prototype bar (NOT part of the design) ───────── */
-#pbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:4px;padding:5px;border-radius:14px;background:#111;color:#fff;font:12px/1 -apple-system,system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.15);max-width:calc(100vw - 20px);overflow-x:auto}
+#pzone{position:fixed;left:0;right:0;bottom:0;height:16px;z-index:999}
+#pzone::after{content:"";position:absolute;left:50%;bottom:5px;width:44px;height:4px;margin-left:-22px;border-radius:4px;background:rgba(128,128,128,.35)}
+#pzone:hover+#pbar,#pbar:hover{transform:translateX(-50%) translateY(0);opacity:1}
+#pbar{transition:transform .25s ease,opacity .25s ease;opacity:0;position:fixed;left:50%;bottom:14px;transform:translateX(-50%) translateY(calc(100% + 30px));z-index:1000;display:flex;align-items:center;gap:4px;padding:5px;border-radius:14px;background:#111;color:#fff;font:12px/1 -apple-system,system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.15);max-width:calc(100vw - 20px);overflow-x:auto}
 #pbar button{color:#fff;padding:7px 9px;border-radius:9px;white-space:nowrap;font:inherit}
 #pbar button:hover{background:#2a2a2a}
 #pbar .lbl{padding:0 10px;font-weight:700;white-space:nowrap;min-width:140px;text-align:center}
@@ -601,7 +604,7 @@ body[data-v=B] .stopped h1{font-size:36px;font-weight:400}
 </head>
 <body>
 <div id="root"></div>
-<div id="pbar"></div>
+<div id="pzone"></div><div id="pbar"></div>
 <script>
 /* ─────────────── data ─────────────── */
 const T = id => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
