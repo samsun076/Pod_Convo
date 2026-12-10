@@ -63,6 +63,31 @@ body[data-v=D] .um div{background:var(--card2);color:var(--ink)}
 body[data-v=D] .hubamb{opacity:.22}
 body[data-v=D] .theme{font:600 18px/1.5 var(--disp);letter-spacing:-.015em}
 
+/* empty + first-Episode Home */
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:10px 0 40px}
+.hw{padding:20px;border-radius:var(--r2);background:var(--card);box-shadow:var(--sh);display:flex;flex-direction:column;gap:6px}
+body[data-v=C] .hw,body[data-v=D] .hw{background:var(--glass);backdrop-filter:blur(30px);box-shadow:0 0 0 1px var(--line)}
+.hw .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--accent);font-weight:700;font-size:13px;margin-bottom:6px}
+.hw b{font:var(--dispw) 17px/1.3 var(--disp);letter-spacing:var(--track)}
+body[data-v=A] .hw b{font-size:15px}
+.hw small{color:var(--muted);font-size:13px;line-height:1.5}
+.tryh{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font:var(--dispw) 20px var(--disp);letter-spacing:var(--track)}
+.tryh span{font:400 13px var(--ui);color:var(--muted);letter-spacing:0}
+.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.addthis{align-self:flex-start;margin-top:4px}
+.big .ov .bar{background:rgba(255,255,255,.2);height:4px;margin:2px 0 4px}
+.tips{display:flex;flex-direction:column;gap:14px}
+.now .tips{flex:1;justify-content:space-evenly}
+.now .tip b{font-size:15.5px}
+.now .tip small{font-size:13px}
+.ready{display:flex;gap:16px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.ready span{display:inline-flex;align-items:center;gap:6px}
+.ready i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.tip{display:grid;grid-template-columns:30px 1fr;gap:12px;align-items:start}
+.tip i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--accent)}
+.tip b{display:block;font-weight:600;font-size:14px}
+.tip small{color:var(--muted);font-size:12.5px;line-height:1.45}
+
 body{background:var(--bg);color:var(--ink);font:var(--fs)/1.5 var(--ui);-webkit-font-smoothing:antialiased;overflow:hidden}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .mono{font-family:var(--mono)}
@@ -213,7 +238,7 @@ body[data-v=D] .meta .t{font:700 16px/1.3 var(--disp);letter-spacing:-.015em}
 .lhead{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;padding:6px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:120px 1fr 120px 90px 90px;gap:16px}
 
 /* C home: shelves */
-.cont{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:26px;align-items:stretch;margin:6px 0 34px}
+.cont{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:stretch;margin:6px 0 34px}
 .big{position:relative;border-radius:24px;overflow:hidden;box-shadow:var(--sh);cursor:pointer;background:#000;display:flex;flex-direction:column}
 .big img{width:100%;aspect-ratio:16/9;object-fit:cover}
 .big .ov{display:flex;flex-direction:column;padding:18px 22px 22px;color:#fff;gap:8px;background:linear-gradient(#000,#141416)}
@@ -233,7 +258,7 @@ body[data-v=D] .meta .t{font:700 16px/1.3 var(--disp);letter-spacing:-.015em}
 .shelf{margin:0 0 30px}
 .shelf h3{display:flex;align-items:baseline;gap:10px;margin:0 0 12px;font:800 22px var(--disp);letter-spacing:-.025em}
 .shelf h3 span{font:500 13px var(--ui);color:var(--muted);letter-spacing:0}
-.srow{display:grid;grid-auto-flow:column;grid-auto-columns:290px;gap:16px;overflow:auto;padding-bottom:6px}
+.srow{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 60px) / 4);gap:20px;overflow:auto;padding-bottom:6px}
 
 /* toast */
 .toast{position:absolute;right:22px;bottom:84px;z-index:20;display:flex;align-items:center;gap:12px;background:var(--pop);color:var(--ink);padding:10px 10px 10px 12px;border-radius:var(--r2);box-shadow:0 12px 40px rgba(0,0,0,.25),0 0 0 1px var(--line2);font-size:13px;max-width:420px;animation:tin .4s ease}
@@ -650,7 +675,7 @@ const spk = n => `<span class="spk"><i style="background:${AV[n][1]}">${AV[n][0]
 const VARS = {A:'Studio',B:'Reader',C:'Media',D:'Mix of A + C'};
 const isC = () => S.v==='C'||S.v==='D';
 const VDEF = {A:'dark',B:'light',C:'dark',D:'dark'};
-const SCREENS = [['home','Home'],['home-err','Home · errors'],['hub','Hub'],['hub-working','Hub · working'],['hub-failed','Hub · failed'],['hub-waiting','Hub · Summary waiting'],['settings','Settings'],['setup','Setup'],['stopped','Stopped']];
+const SCREENS = [['home','Home'],['home-err','Home · errors'],['home-empty','Home · empty'],['home-first','Home · first Episode'],['hub','Hub'],['hub-working','Hub · working'],['hub-failed','Hub · failed'],['hub-waiting','Hub · Summary waiting'],['settings','Settings'],['setup','Setup'],['stopped','Stopped']];
 const q = new URLSearchParams(location.search);
 const S = {v: VARS[q.get('variant')] ? q.get('variant') : 'A', screen: q.get('screen') || 'home', theme: q.get('theme'), tab: 'Summary', view:'grid', lw: 44, menu:false};
 const save = () => {const u=new URLSearchParams();u.set('variant',S.v);u.set('screen',S.screen);if(S.theme)u.set('theme',S.theme);history.replaceState(null,'','?'+u)};
@@ -734,6 +759,40 @@ function home(err){
     ? `<div class="toast bad"><img src="${T(EP.dis.id)}" alt=""><div><b>Disney didn’t finish.</b><div class="muted">YouTube blocked the download.</div></div><button class="btn sm ghost">Open it</button></div>`
     : `<div class="toast"><img src="${T(EP.ai.id)}" alt=""><div><b>Added.</b> <span class="muted">Starts after LEGO.</span></div><button class="btn sm ghost">Open it</button></div>`;
   return `<div class="app">${err?banners.full:''}${topbar('home')}${body}${toast}</div>`;
+}
+
+/* ─────────────── HOME: empty + first Episode ─────────────── */
+function heroBlock(){
+  const h = isC() ? '<h1>What are we listening to tonight?</h1>' : S.v==='B' ? '<h1>Your Episodes</h1><p>Paste a link. Read it, ask it, keep the good bits.</p>' : '';
+  return `<div class="hero">${h}${pasteBox(false)}</div>`;
+}
+const HOW = `<div class="how">
+  <div class="hw"><span class="n">1</span><b>Paste a YouTube link</b><small>Any podcast Episode, even a 4-hour one.</small></div>
+  <div class="hw"><span class="n">2</span><b>Your Mac writes the Transcript</b><small>About 3 minutes for a 3-hour Episode. Who said what, with times. Nothing leaves your Mac.</small></div>
+  <div class="hw"><span class="n">3</span><b>Read the Summary, then ask</b><small>Every answer links back to the moment it was said.</small></div></div>`;
+function homeEmpty(){
+  const amb = isC() ? `<div class="amb" style="background-image:url(${TB(EP.lex6.id)});opacity:.35"></div>` : '';
+  const tries = [EP.lex6, EP.lego, EP.pc, EP.hub];
+  return `<div class="app">${topbar('home')}${amb}<div class="home scroll"><div class="wrap">${heroBlock()}${HOW}
+    <h3 class="tryh">Not sure where to start? <span>Try one of these (idea: a few hand-picked Episodes shipped with the app)</span></h3>
+    <div class="four">${tries.map(e=>`<div class="card"><div class="thumb"><img src="${T(e.id)}" alt=""><span class="dur">${clock(e.dur)}</span></div><div class="meta"><div class="show">${e.show}</div><div class="t">${e.title}</div></div><button class="btn sm ghost addthis">${ic('plus',13)}Add this</button></div>`).join('')}</div>
+  </div></div></div>`;
+}
+function homeFirst(){
+  const e = {...EP.lego};
+  const amb = isC() ? `<div class="amb" style="background-image:url(${TB(e.id)});opacity:.3"></div>` : '';
+  const tips = `<div class="tips">
+    <div class="tip"><i>${ic('play',13)}</i><div><b>Open it now</b><small>See YouTube\u2019s chapters and description while the Transcript is written.</small></div></div>
+    <div class="tip"><i>${ic('plus',13)}</i><div><b>Paste more links</b><small>They wait in line and start one after another.</small></div></div>
+    <div class="tip"><i>${ic('x',13)}</i><div><b>Close the window if you like</b><small>Pod_Convo keeps working. A toast tells you when Chat opens.</small></div></div></div>`;
+  const body = isC()
+    ? `<div class="cont"><div class="big"><img src="${TB(e.id)}" alt=""><div class="ov"><small>Your first Episode · ${e.show}</small><h2>${e.title}</h2>
+        <div class="bar"><i style="width:46%"></i></div><small style="text-transform:none;letter-spacing:0;font-weight:500;opacity:.8">Making the Transcript · 46% · about 3 min left. Chat opens when it\u2019s done.</small>
+        <div class="bacts"><span class="pill w">${ic('play',12)}Open it now</span></div></div></div>
+        <div class="now"><h3>While you wait</h3>${tips}<div class="ready"><span><i></i>Models ready</span><span><i></i>Claude signed in</span><span><i></i>Episodes saved to ~/Pod_Convo</span></div></div></div>`
+    : `<div class="four" style="margin-bottom:34px">${card({...e,st:'working',step:'Making the Transcript',pct:46,left:'about 3 min left'})}<div class="hw" style="grid-column:span 3"><b>While you wait</b>${tips}</div></div>`;
+  return `<div class="app">${topbar('home')}${amb}<div class="home scroll"><div class="wrap">${heroBlock()}${body}</div></div>
+    <div class="toast"><img src="${T(e.id)}" alt=""><div><b>Added.</b> <span class="muted">Your first Episode is on its way.</span></div><button class="btn sm ghost">Open it</button></div></div>`;
 }
 
 /* ─────────────── HUB ─────────────── */
@@ -923,7 +982,7 @@ function render(){
   const theme = S.theme || VDEF[S.v];
   document.body.dataset.v = S.v; document.body.className = theme;
   const s = S.screen;
-  const html = s==='home'?home(false): s==='home-err'?home(true): s==='hub'?hub('ready'): s==='hub-working'?hub('working'): s==='hub-failed'?hub('failed'): s==='hub-waiting'?hub('waiting'): s==='settings'?settings(): s==='setup'?setup(): stopped();
+  const html = s==='home'?home(false): s==='home-err'?home(true): s==='home-empty'?homeEmpty(): s==='home-first'?homeFirst(): s==='hub'?hub('ready'): s==='hub-working'?hub('working'): s==='hub-failed'?hub('failed'): s==='hub-waiting'?hub('waiting'): s==='settings'?settings(): s==='setup'?setup(): stopped();
   document.getElementById('root').innerHTML = html;
   bar(); wire(); save();
 }
