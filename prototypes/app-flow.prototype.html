@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="en">
+<!--
+  THROWAWAY PROTOTYPE. Never merge. Branch: prototype/look-and-feel.
+  Question it answers: does the whole app flow feel right?
+  Screens: Home → Working Episode → Overview (Summary) → Chat → Notes.
+  All data is fake sample data. Demo timings are sped up.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pod_Convo app flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+input{font:inherit;color:inherit;background:none;border:0;outline:0;min-width:0}
+input::placeholder{color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible{outline:none}
+.ask:focus-within,.pbox:focus-within{box-shadow:var(--sh),0 0 0 2px var(--soft)}
+::selection{background:var(--accent);color:var(--on-accent)}
+.ic{display:inline-block;flex:none}.ic svg{display:block;width:100%;height:100%}
+
+body.dark{--bg:#0d0d0e;--panel:#121214;--ink:#ececec;--muted:#8e8e93;--dim:#55555b;--line:#242427;--card:#19191b;--card2:#242427;--bubble:#26262a;--chip:#26262a;--chip-ink:#ececec;--accent:#ff8a4c;--on-accent:#1a0d05;--soft:rgba(255,138,76,.13);--input:#171719;--pop:#f4f4f5;--pop-ink:#111;--sh:0 10px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.05)}
+body.light{--bg:#efede7;--panel:#e7e4dc;--ink:#1d1c1a;--muted:#6f6b63;--dim:#aaa59b;--line:#d9d5cb;--card:#f8f7f2;--card2:#dedad1;--bubble:#e1ded6;--chip:#dfeae3;--chip-ink:#1f5f47;--accent:#1f6b4f;--on-accent:#fff;--soft:rgba(31,107,79,.11);--input:#fff;--pop:#1d1c1a;--pop-ink:#f4f2ec;--sh:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(40,30,10,.08),0 0 0 1px rgba(0,0,0,.05)}
+
+/* shared bits */
+.badge{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 8px;line-height:18px}
+.spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .2s linear}
+.tbtn{height:32px;padding:0 12px;border-radius:999px;display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);transition:background .15s,color .15s}
+.tbtn:hover,.tbtn.on{background:var(--card2);color:var(--ink)}
+.iconbtn{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:var(--muted);flex:none}
+.iconbtn:hover{background:var(--card2);color:var(--ink)}
+.iconbtn.sm{width:24px;height:24px;border-radius:7px}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--chip);color:var(--chip-ink);font:600 12px/1 -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;vertical-align:2px;margin:0 2px;transition:background .15s,color .15s}
+.chip:hover{background:var(--accent);color:var(--on-accent)}
+.pbtn{height:36px;padding:0 16px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:7px}
+.gbtn{height:36px;padding:0 14px;border-radius:999px;background:var(--card2);font-size:14px;display:inline-flex;align-items:center;gap:7px}
+.gbtn.sm{height:32px;font-size:13px;padding:0 12px;background:transparent;color:var(--muted)}
+.gbtn.sm:hover{background:var(--card2);color:var(--ink)}
+.art{color:#fff;background:radial-gradient(120% 100% at 90% 0%,hsl(var(--h1) 90% 64% / .85),transparent 55%),linear-gradient(145deg,hsl(var(--h1) 62% 40%),hsl(var(--h2) 58% 14%))}
+.cover{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;transition:transform .3s cubic-bezier(.2,.9,.3,1)}
+.cover .cs{position:absolute;left:14px;bottom:12px;right:64px;font-size:22px;font-weight:750;letter-spacing:-.03em;line-height:1}
+.cover .cn{position:absolute;left:14px;top:12px;font-size:12px;font-weight:600;opacity:.8}
+.cover .len{position:absolute;right:10px;top:10px;font-size:11px;font-weight:600;background:rgba(0,0,0,.5);padding:2px 7px;border-radius:6px;font-variant-numeric:tabular-nums}
+.cover.mini{width:44px;height:44px;aspect-ratio:auto;border-radius:11px;flex:none}
+.cover.mini span{display:none}
+
+/* home */
+.home{height:100vh;overflow:auto}
+.htop{position:sticky;top:0;z-index:5;height:64px;display:flex;align-items:center;gap:12px;padding:0 28px;background:linear-gradient(var(--bg) 75%,transparent)}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:16px;letter-spacing:-.02em}
+.logo i{width:24px;height:24px;border-radius:8px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.hr{margin-left:auto;display:flex;align-items:center;gap:6px}
+.hsearch{display:flex;align-items:center;gap:8px;height:34px;width:240px;border-radius:999px;background:var(--card);padding:0 14px;color:var(--muted);margin-right:6px}
+.hsearch input{flex:1;font-size:13.5px;color:var(--ink)}
+.hwrap{max-width:1160px;margin:0 auto;padding:8px 32px 120px}
+.paste{max-width:680px;margin:20px auto 52px;text-align:center}
+.pbox{display:flex;align-items:center;gap:10px;height:60px;border-radius:30px;background:var(--input);box-shadow:var(--sh);padding:0 8px 0 20px;text-align:left}
+.pbox .pl{color:var(--muted)}
+.pbox input{flex:1;font-size:16px}
+.pbox .add{height:44px;padding:0 22px;border-radius:22px;background:var(--accent);color:var(--on-accent);font-weight:650;font-size:15px}
+.pbox.big{height:68px;border-radius:34px}
+.pbox.big .add{height:52px;border-radius:26px;padding:0 26px}
+.sample{margin-top:12px;font-size:13px;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.sample:hover{color:var(--ink)}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--muted);margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:30px 22px}
+.card{display:block;width:100%;border-radius:16px}
+.card:hover .cover{transform:translateY(-3px)}
+.card h3{font-size:15px;font-weight:600;line-height:1.35;margin:12px 2px 2px;letter-spacing:-.01em}
+.card .meta{font-size:13px;color:var(--muted);margin:0 2px}
+.st{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:8px 2px 0}
+.card .prog{margin:8px 2px 0}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+.card.fresh .cover{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+.card.working .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.16) 50%,transparent 65%);background-size:250% 100%;animation:sheen 2.2s linear infinite}
+@keyframes sheen{from{background-position:120% 0}to{background-position:-120% 0}}
+.empty{min-height:calc(100vh - 64px);display:grid;place-items:center;padding:0 24px 80px}
+.ein{width:100%;max-width:640px;text-align:center}
+.ein h1{font-size:34px;font-weight:650;letter-spacing:-.03em;margin:0 0 10px}
+.ein .sub{color:var(--muted);margin:0 0 28px;font-size:16px}
+.how{list-style:none;padding:0;margin:44px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:left}
+.how li{background:var(--card);border-radius:14px;padding:14px 16px;font-size:14px;font-weight:600}
+.how b{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--accent);font-size:12px;margin-bottom:10px}
+.how span{display:block;font-weight:400;color:var(--muted);font-size:13px}
+
+/* episode frame */
+.ep{display:grid;grid-template-columns:256px minmax(0,1fr) auto;height:100vh}
+.rail{background:var(--panel);display:flex;flex-direction:column;gap:2px;padding:12px 10px 16px;overflow:auto;min-height:0}
+.back{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 10px 0 4px;border-radius:8px;font-size:13px;color:var(--muted);align-self:flex-start}
+.back:hover{background:var(--card2);color:var(--ink)}
+.rhead{display:flex;gap:11px;align-items:center;padding:14px 8px 16px}
+.rhead b{font-size:13.5px;line-height:1.3;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rhead span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.nav{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:9px;font-size:14px;color:var(--muted);flex:none}
+.nav:hover{background:var(--card2);color:var(--ink)}
+.nav.on{background:var(--card2);color:var(--ink);font-weight:550}
+.nav em{margin-left:auto;font-style:normal;font-size:12px;color:var(--muted)}
+.nav>span:not(.ic){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rsec{display:flex;align-items:center;justify-content:space-between;padding:18px 6px 6px 10px;font-size:12px;font-weight:600;color:var(--muted)}
+.rnote{font-size:12.5px;color:var(--muted);padding:2px 10px;margin:0;line-height:1.45}
+.rwork{margin-top:auto;padding:12px 10px 0}
+.rwork .st{margin:0 0 8px}
+.main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+.mtop{height:56px;display:flex;align-items:center;gap:8px;padding:0 16px 0 28px;flex:none}
+.mtop .tt{font-size:14px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mtop .r{margin-left:auto}
+.scroll{flex:1;overflow:auto;min-height:0;padding:0 28px 210px}
+.col{max-width:740px;margin:0 auto}
+.fadeb{position:absolute;left:0;right:0;bottom:0;height:130px;background:linear-gradient(transparent,var(--bg) 55%);pointer-events:none}
+
+/* overview */
+.hero{display:flex;gap:24px;align-items:flex-end;padding:12px 0 32px}
+.hero .cover{width:236px;flex:none}
+.kicker{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.hero h1{font-size:31px;line-height:1.12;letter-spacing:-.03em;font-weight:680;margin:8px 0}
+.people{font-size:13.5px;color:var(--muted)}
+.btns{display:flex;gap:8px;margin-top:16px}
+.blk{padding:28px 0 8px;border-top:1px solid var(--line)}
+.blk h2{display:flex;align-items:baseline;gap:10px;font-size:12px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+.blk h2 span{text-transform:none;letter-spacing:0;font-weight:400}
+.theme{font-family:"Source Serif 4",Georgia,serif;font-size:24px;line-height:1.42;margin:0 0 20px}
+.points{list-style:none;padding:0;margin:0 0 16px}
+.points li{display:flex;gap:14px;padding:7px 0;font-family:"Source Serif 4",Georgia,serif;font-size:17.5px;line-height:1.55}
+.points .bd{width:6px;height:6px;border-radius:50%;background:var(--accent);margin-top:11px;flex:none}
+.tbar{position:relative;display:flex;gap:3px;height:36px}
+.seg{border-radius:7px;background:var(--card2);color:var(--muted);font-size:11.5px;font-weight:600;display:flex;align-items:center;padding:0 8px;min-width:0;overflow:hidden;transition:background .15s,color .15s}
+.seg:hover,.seg.on{background:var(--soft);color:var(--accent)}
+.ph{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;background:var(--ink);border-radius:1px;pointer-events:none;transition:left .9s linear}
+.tticks{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin:8px 0 12px;font-variant-numeric:tabular-nums}
+.topic{display:grid;grid-template-columns:92px 1fr;gap:0 16px;padding:16px 14px;margin:0 -14px;border-radius:16px;transition:background .25s}
+.topic:hover,.topic.flash{background:var(--card)}
+.when{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;padding-top:3px}
+.when span{display:block;font-weight:400;color:var(--muted)}
+.topic h3{margin:0 0 4px;font-size:17px;font-weight:620;letter-spacing:-.01em}
+.topic p{margin:0;color:var(--muted);font-size:14.5px}
+.tacts{display:flex;gap:6px;margin-top:12px}
+.askabout{height:32px;padding:0 14px;border-radius:999px;background:var(--soft);color:var(--accent);font-size:13px;font-weight:650;display:inline-flex;align-items:center;gap:7px;transition:background .15s,color .15s}
+.askabout:hover{background:var(--accent);color:var(--on-accent)}
+
+/* working */
+.steps{background:var(--card);border-radius:18px;padding:20px 22px 16px;margin:0 0 28px}
+.srow{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.step .lab{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--muted)}
+.step.done .lab,.step.now .lab{color:var(--ink)}
+.ok{width:16px;height:16px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;padding:3px;flex:none}
+.wait{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);flex:none}
+.sbar{height:3px;border-radius:2px;background:var(--line);margin:10px 0 8px;overflow:hidden}
+.sbar i{display:block;height:100%;background:var(--accent);transition:width .2s linear}
+.eta{font-size:12px;color:var(--muted)}
+.smsg{display:flex;align-items:center;gap:8px;margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.smsg.go{color:var(--ink)}
+.smsg.go .ic{color:var(--accent)}
+.desc{margin:0 0 18px;font-family:"Source Serif 4",Georgia,serif;font-size:17px;line-height:1.6}
+.chap{display:flex;align-items:center;gap:14px;width:calc(100% + 24px);padding:9px 12px;margin:0 -12px;border-radius:10px;font-size:15px}
+.chap:hover{background:var(--card)}
+.ct{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;width:56px}
+.soon{display:flex;gap:14px;align-items:flex-start;border:1px dashed var(--line);border-radius:16px;padding:18px 20px;color:var(--muted);margin:8px 0 20px}
+.soon b{display:block;color:var(--ink);font-weight:600;font-size:14.5px;margin-bottom:2px}
+.soon span{font-size:14px}
+
+/* chat */
+.ctx{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-radius:14px;background:var(--card);font-size:14px;margin:4px 0 8px}
+.ctx .cl{color:var(--muted)}
+.ctx .rg{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.ctx .chip{margin-left:auto}
+.cstart{text-align:center;padding:14vh 0 0}
+.cstart h1{font-size:28px;font-weight:650;letter-spacing:-.025em;margin:0 0 6px}
+.cstart p{color:var(--muted);margin:0 0 26px}
+.cstart.left{text-align:left;padding:26px 0 0}
+.cstart.left h2,.related h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 12px}
+.sugs{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.cstart.left .sugs,.related .sugs{justify-content:flex-start}
+.sg{height:38px;padding:0 16px;border-radius:999px;border:1px solid var(--line);font-size:14px;transition:background .15s,border-color .15s}
+.sg:hover{background:var(--card);border-color:transparent}
+.user{margin:30px 0 18px auto;width:fit-content;max-width:78%;background:var(--bubble);padding:10px 16px;border-radius:20px 20px 6px 20px}
+.status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin-bottom:10px}
+.status i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.status.think i{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25;transform:scale(.7)}}
+.answer{font-family:"Source Serif 4",Georgia,serif;font-size:18px;line-height:1.7}
+.answer b{font-weight:600}
+.moments{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;margin:16px 0 8px}
+.mcard{border-radius:12px;background:var(--card);padding:10px 12px;transition:background .15s}
+.mcard:hover{background:var(--card2)}
+.mcard .top{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-bottom:4px}
+.mcard .top b{color:var(--ink);font-variant-numeric:tabular-nums}
+.mcard p{margin:0;font-size:13px;line-height:1.45;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.acts{display:flex;gap:4px;margin-left:-10px}
+.act{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:13px;color:var(--muted)}
+.act:hover{background:var(--card);color:var(--ink)}
+.act.kept{color:var(--accent)}
+.related{margin:30px 0 0;padding-top:18px;border-top:1px solid var(--line)}
+.ans.fresh{animation:rise .45s cubic-bezier(.2,.9,.3,1)}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+
+/* dock: player + ask */
+.dock{position:absolute;left:28px;right:28px;bottom:20px;display:flex;justify-content:center;align-items:flex-end;gap:10px;pointer-events:none;z-index:4}
+.dock>*{pointer-events:auto}
+.npw{position:relative;flex:none}
+.np{display:flex;align-items:center;gap:10px;height:58px;width:236px;padding:0 16px 0 8px;border-radius:29px;background:var(--input);box-shadow:var(--sh)}
+.np.flash{animation:fl .7s}
+@keyframes fl{30%{box-shadow:0 0 0 3px var(--accent)}}
+.th{width:42px;height:42px;border-radius:21px;display:grid;place-items:center;flex:none}
+.th .ic{opacity:0;transition:opacity .15s}
+.th:hover .ic{opacity:1}
+.pp{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;flex:none}
+.nt{flex:1;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nt b{color:var(--ink);font-weight:600}
+.nt .bar{height:3px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}
+.nt .bar i{display:block;height:100%;background:var(--accent)}
+.video{position:absolute;left:0;bottom:68px;width:360px;aspect-ratio:16/9;border-radius:16px;box-shadow:var(--sh);display:grid;place-items:center;overflow:hidden;animation:rise .3s cubic-bezier(.2,.9,.3,1)}
+.video .vp{width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center}
+.video .vt{position:absolute;left:12px;bottom:10px;font-size:12px;font-weight:600;background:rgba(0,0,0,.5);padding:3px 8px;border-radius:6px;font-variant-numeric:tabular-nums}
+.video .vx{position:absolute;right:8px;top:8px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center}
+.ask{flex:1;max-width:640px;border-radius:29px;background:var(--input);box-shadow:var(--sh);padding:9px 9px 9px 20px;display:flex;flex-direction:column;gap:4px}
+.ask .arow{display:flex;align-items:center;gap:8px;min-height:40px}
+.ask input{flex:1;font-size:15.5px}
+.send{width:38px;height:38px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none}
+.ask.off{opacity:.7}
+.ask.off .send{background:var(--card2);color:var(--muted);cursor:default}
+.tchip{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 5px 0 10px;border-radius:999px;background:var(--soft);color:var(--accent);font-size:12.5px;font-weight:600;margin-top:2px}
+.tchip button{width:18px;height:18px;border-radius:50%;display:grid;place-items:center}
+.tchip button:hover{background:var(--accent);color:var(--on-accent)}
+
+/* transcript panel */
+.tx{width:0;overflow:hidden;background:var(--panel);transition:width .32s cubic-bezier(.2,.9,.3,1)}
+.tx.open{width:400px}
+.tx .in{width:400px;height:100vh;display:flex;flex-direction:column}
+.tx .h{height:56px;display:flex;align-items:center;gap:8px;padding:0 10px 0 18px;font-size:14px;font-weight:600;flex:none}
+.tx .h .sm{font-weight:400;font-size:12.5px;color:var(--muted)}
+.tx .search{display:flex;align-items:center;gap:8px;height:36px;margin:0 14px 6px;border-radius:10px;background:var(--card);padding:0 12px;color:var(--muted);flex:none}
+.tx .search input{flex:1;font-size:13.5px;color:var(--ink)}
+.list{position:relative;flex:1;overflow:auto;min-height:0;padding:6px 8px 120px;-webkit-mask-image:linear-gradient(transparent,#000 24px);mask-image:linear-gradient(transparent,#000 24px)}
+.xnote{font-size:12px;color:var(--muted);padding:10px 12px 4px}
+.tl{display:grid;grid-template-columns:52px 1fr;gap:0 8px;padding:10px;border-radius:12px;cursor:pointer;color:var(--muted);transition:background .15s,color .2s}
+.tl:hover{background:var(--card)}
+.tl.now{background:var(--card);color:var(--ink)}
+.tl .tt{font-size:12px;font-variant-numeric:tabular-nums;padding-top:3px}
+.tl.now .tt{color:var(--accent);font-weight:600}
+.tl b{display:block;font-size:12px;font-weight:600;margin-bottom:2px;color:var(--muted)}
+.tl p{margin:0;font-family:"Source Serif 4",Georgia,serif;font-size:15.5px;line-height:1.55}
+.gap{text-align:center;color:var(--dim);font-size:12px;letter-spacing:.3em}
+.txwait{padding:24px;color:var(--muted);font-size:14px;display:flex;gap:10px;align-items:flex-start}
+.txwait p{margin:0}
+
+/* notes */
+.phead{padding:16px 0 22px}
+.phead h1{font-size:28px;font-weight:650;letter-spacing:-.025em;margin:0 0 4px}
+.phead p{margin:0;color:var(--muted)}
+.note{background:var(--card);border-radius:16px;padding:16px 18px 12px;margin-bottom:12px}
+.note h3{margin:0 0 6px;font-size:15px;font-weight:620}
+.note p{margin:0 0 10px;font-family:"Source Serif 4",Georgia,serif;font-size:16.5px;line-height:1.55}
+.nrow{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.nrow .sp{flex:1}
+.ngroup{margin-bottom:34px}
+.nghead{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.nghead b{display:block;font-size:15px}
+.nghead span{font-size:12.5px;color:var(--muted)}
+
+/* overlays */
+.pop{position:fixed;z-index:50;width:300px;border-radius:14px;background:var(--pop);color:var(--pop-ink);padding:12px 14px;box-shadow:0 12px 32px rgba(0,0,0,.28);font-size:13px;line-height:1.5;pointer-events:none;opacity:0;transform:translateY(4px);transition:opacity .12s,transform .12s}
+.pop.show{opacity:1;transform:none}
+.pop b{display:block;font-size:12px;margin-bottom:3px;opacity:.65}
+.pop q{font-family:"Source Serif 4",Georgia,serif;font-size:14.5px}
+.toast{position:fixed;left:50%;top:60px;transform:translate(-50%,-8px);background:var(--pop);color:var(--pop-ink);padding:9px 16px;border-radius:999px;font-size:13.5px;opacity:0;transition:.2s;z-index:60;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* prototype chrome (not part of the design) */
+#proto{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;gap:4px;background:#111;color:#fff;border-radius:999px;padding:5px;font:500 12px/1 -apple-system,system-ui,sans-serif;border:2px dashed #ff3bd4}
+#proto button{background:#2a2a2a;color:#fff;height:28px;padding:0 11px;border-radius:999px;font-size:12px}
+#proto button:hover{background:#3a3a3a}
+#proto button.on{background:#ff3bd4;color:#111}
+#why{position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:98;width:340px;background:#111;color:#eee;border:2px dashed #ff3bd4;border-radius:16px;padding:14px 16px 6px;font:13px/1.5 -apple-system,system-ui,sans-serif}
+#why b{display:block;margin-bottom:6px;color:#ff8fe6}
+#why ul{margin:0;padding-left:18px}
+#why li{margin-bottom:8px}
+</style>
+</head>
+<body class="dark">
+<div id="app"></div>
+<div class="pop" id="pop"></div>
+<div class="toast" id="toast"></div>
+<div id="why" hidden></div>
+<div id="proto">
+  <button data-act="theme" id="pTheme">Light</button>
+  <button data-act="first" id="pFirst">First run</button>
+  <button data-act="skip">Skip wait</button>
+  <button data-act="why" id="pWhy">Why?</button>
+  <button data-act="restart">Restart</button>
+</div>
+<script>
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const t = s => { if (typeof s === 'number') return s; const p = s.split(':').map(Number); return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p[0]*60 + p[1]; };
+const pad = n => String(n).padStart(2, '0');
+const fmt = x => { x = Math.max(0, Math.floor(x)); const h = Math.floor(x/3600), m = Math.floor(x%3600/60), s = x%60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const trunc = (s, n=34) => s.length > n ? s.slice(0, n-1).trimEnd() + '…' : s;
+
+const SVG = {
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  keep:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>',
+  kept:'<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>',
+  copy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  text:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h10M4 18h13"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H10l-6 4z"/></svg>',
+  doc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3.5" width="15" height="17" rx="3"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  x:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  expand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>',
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg>',
+  link:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>',
+};
+const ic = (n, s=16) => `<span class="ic" style="width:${s}px;height:${s}px">${SVG[n]}</span>`;
+
+// ---------- fake sample data ----------
+const FIRST_Q = "What did he say actually works for focusing better?";
+function E(o){
+  o.len = t(o.len);
+  o.tr = o.tr.map(([a,s,q]) => [t(a),s,q]);
+  o.points = o.points.map(([x,a]) => [x,t(a)]);
+  o.topics = o.topics.map(tp => ({...tp, a:t(tp.a), b:t(tp.b), m:t(tp.m), qs: tp.qs || ["What's the main point here?","What examples do they give?","Does anyone push back?"]}));
+  o.chapters = (o.chapters||[]).map(([a,x]) => [t(a),x]);
+  o.qa = o.qa || {};
+  for (const k in o.qa){ const v = o.qa[k]; v.a = v.a.map(x => Array.isArray(x) && x[0]==='t' ? ['t',t(x[1])] : x); v.m = v.m.map(t); }
+  o.chats = o.chats || []; o.notes = o.notes || []; o.at = t(o.at || 0);
+  o.sugg = o.sugg || ["What's the main idea?","What's the most surprising part?",`Who is ${o.sp.G.name}?`];
+  o.added = o.added !== false;
+  return o;
+}
+
+const EPS = [
+E({ id:'fn12', show:'Field Notes', n:12, title:'Inside a seed vault', len:'1:18:40', hue:[165,195], when:'yesterday', isNew:true,
+  sp:{H:{name:'Jonah Reyes'},G:{name:'Ana Lindqvist'}},
+  desc:"Botanist Ana Lindqvist takes us inside the Arctic vault that stores a backup of the world's crops.",
+  tr:[['00:01:30','H',"We're standing outside a door in a mountain in Svalbard."],
+      ['00:09:45','G',"It's kept at minus eighteen. If the power fails, the permafrost keeps it cold for years."],
+      ['00:33:20','G',"The vault has been opened for a withdrawal exactly once, after the war in Syria."],
+      ['01:02:10','G',"A seed is a tiny packed lunch with instructions. That's what we're saving."]],
+  theme:"A frozen vault in the Arctic is humanity's backup copy of its crops, and it has already been used once.",
+  points:[["The vault stays cold even if the power fails.",'00:09:45'],["It has been drawn on exactly once, after the war in Syria.",'00:33:20'],["A seed is food plus instructions; that's what gets saved.",'01:02:10']],
+  topics:[{a:'0:00:00',b:'0:08:00',m:'0:01:30',title:'The door in the mountain',gist:'Arriving at the vault in Svalbard.'},
+          {a:'0:08:00',b:'0:25:00',m:'0:09:45',title:'Why it stays cold',gist:'Minus eighteen, with permafrost as the backup.'},
+          {a:'0:25:00',b:'0:55:00',m:'0:33:20',title:'The one withdrawal',gist:'How seeds came back out after the war in Syria.'},
+          {a:'0:55:00',b:'1:18:40',m:'1:02:10',title:'What a seed really is',gist:'A packed lunch with instructions.'}] }),
+
+E({ id:'ss214', show:'Slow Signals', n:214, title:"Why your attention isn't broken", len:'3:12:04', hue:[22,340], when:'Dec 7', at:'0:18:20',
+  sp:{H:{name:'Maya Ortiz'},G:{name:'Theo Lambert'}},
+  desc:"Theo Lambert has studied attention for fifteen years. He thinks it isn't broken at all.",
+  tr:[['00:00:14','H',"Welcome back to Slow Signals. Today I'm sitting down with Theo Lambert, who has spent fifteen years studying how people pay attention."],
+      ['00:00:31','G',"I should say up front, I don't think attention is broken. I think we built rooms that are very loud."],
+      ['00:01:09','G',"Every app on your phone is a room with someone shouting. Your brain turns toward the noise."],
+      ['00:04:47','H',"So when people say they can't read a book anymore…"],
+      ['00:04:52','G',"They can. They just need about twenty minutes of quiet before it feels good. Most people quit at minute six."],
+      ['00:18:20','G',"The fix that worked best in our studies was boring. Put the phone in another room. Not face down. Another room."],
+      ['00:18:41','H',"That's it?"],
+      ['00:18:43','G',"That's most of it. Distance beats willpower almost every time."],
+      ['00:51:05','G',"Every email you answer in two minutes teaches people to expect two minutes. You end up always on call."],
+      ['01:12:30','G',"Kids copy what we do, not what we say. If the adults are always half-looking at a screen, that's the lesson."],
+      ['01:58:40','H',"So boredom isn't the enemy?"],
+      ['01:58:44','G',"Boredom is the doorway. It's what your brain feels right before it gets interesting."],
+      ['02:41:10','G',"If I could leave one idea, it's this: protect one quiet hour a day, and guard it like a meeting."]],
+  theme:"Your attention works fine. The places you spend it are too loud, and changing your surroundings beats willpower.",
+  points:[["Attention isn't broken; apps are loud rooms.",'00:00:31'],["Put the phone in another room, not face down.",'00:18:20'],["Focus needs about 20 minutes to warm up; most people quit at minute six.",'00:04:52'],["Fast email replies train everyone to expect fast replies.",'00:51:05'],["Kids copy what adults do, not what they say.",'01:12:30'],["Guard one quiet hour a day like a meeting.",'02:41:10']],
+  topics:[{a:'0:00:00',b:'0:12:40',m:'0:00:31',title:'Loud rooms, not broken brains',gist:"Theo's core claim: your attention works. Apps are rooms where someone is always shouting.",qs:["What's the one big idea?","What does he mean by loud rooms?","Does he blame the apps or us?"]},
+          {a:'0:12:40',b:'0:38:15',m:'0:18:20',title:'Phone in another room',gist:'The boring fix that worked best in his studies. Distance beats willpower.',qs:[FIRST_Q,"Does face down count?","What if I need my phone for work?"]},
+          {a:'0:38:15',b:'1:04:50',m:'0:51:05',title:'Email, meetings and being on call',gist:'Fast replies train people to expect fast replies. Being always on call has a cost.',qs:["What did they say about email?","Any tips for meetings?"]},
+          {a:'1:04:50',b:'1:41:30',m:'1:12:30',title:'What kids learn from us',gist:'Kids copy what adults do. Half-looking at a screen is the lesson.',qs:["What did they say about kids?","What age does it start?"]},
+          {a:'1:41:30',b:'2:22:00',m:'1:58:44',title:'Boredom is a feature',gist:'Boredom is the doorway to focus, not the enemy.',qs:["Why is boredom useful?","How long does focus take to kick in?"]},
+          {a:'2:22:00',b:'3:12:04',m:'2:41:10',title:'One quiet hour a day',gist:'His one takeaway: protect a quiet hour daily and guard it like a meeting.',qs:["How do I protect a quiet hour?","What's the one big idea?"]}],
+  sugg:["What's the one big idea?",FIRST_Q,"What did they say about kids?","How long does focus take to kick in?"],
+  qa:{
+    [FIRST_Q]:{status:'Read the Transcript · found 3 moments',
+      a:[['b','Put your phone in another room, not just face down.'],' That was the fix that worked best in his studies ',['t','00:18:20'],'. He says distance beats willpower almost every time ',['t','00:18:43'],". And give it about twenty minutes before deciding focus isn't working; most people quit at minute six ",['t','00:04:52'],'.'],
+      m:['00:18:20','00:18:43','00:04:52'], note:'Phone in another room. Distance beats willpower. Give it 20 minutes.'},
+    "What's the one big idea?":{status:'Read the Transcript · found 2 moments',
+      a:[['b',"Your attention isn't broken; the places you spend it are loud."],' Theo opens with it ',['t','00:00:31'],' and closes on the practical version: protect one quiet hour a day ',['t','02:41:10'],'.'],
+      m:['00:00:31','02:41:10'], note:"Attention isn't broken; the rooms are loud. Guard one quiet hour a day."},
+    "What did they say about kids?":{status:'Read the Transcript · found 1 moment',
+      a:[['b','Kids copy what adults do, not what they say.']," If the adults are always half-looking at a screen, that's the lesson they learn ",['t','01:12:30'],'.'],
+      m:['01:12:30'], note:'Kids copy what adults do, not what they say.'},
+    "How long does focus take to kick in?":{status:'Read the Transcript · found 1 moment',
+      a:[['b','About twenty minutes.'],' Theo says reading feels good after roughly twenty minutes of quiet, but most people give up at minute six ',['t','00:04:52'],'.'],
+      m:['00:04:52'], note:'Focus takes ~20 minutes to warm up; most quit at minute six.'}},
+  chats:[{id:'c2',title:'Kids & screens',topic:null,msgs:[{q:"What did they say about kids?",topic:null}]},
+         {id:'c1',title:'Phone in another room',topic:1,msgs:[{q:FIRST_Q,topic:1}]}],
+  last:'chat/c1' }),
+
+E({ id:'lg88', show:'The Long Game', n:88, title:'How small bets compound', len:'2:04:11', hue:[205,235], when:'Dec 2',
+  sp:{H:{name:'Priya Nair'},G:{name:'Sam Okafor'}},
+  desc:"Investor Sam Okafor on why his best decisions looked tiny at the time.",
+  tr:[['00:02:10','H',"Sam, you say most of your best decisions looked tiny at the time."],
+      ['00:14:30','G',"A small bet is one you can lose without it hurting. That's the whole trick: you get to make a lot of them."],
+      ['00:52:05','G',"Compounding is boring for nine years and then it's all anyone asks you about."],
+      ['01:37:40','G',"Quit the bets that aren't working faster than feels polite."]],
+  theme:"Make many small bets you can afford to lose, quit the losers fast, and let the winners compound.",
+  points:[["A small bet is one you can lose without it hurting.",'00:14:30'],["Compounding looks boring for years, then suddenly isn't.",'00:52:05'],["Quit losing bets faster than feels polite.",'01:37:40']],
+  topics:[{a:'0:00:00',b:'0:11:00',m:'0:02:10',title:'Tiny decisions, big results',gist:'Why the best calls rarely feel big when you make them.'},
+          {a:'0:11:00',b:'0:40:00',m:'0:14:30',title:'What counts as a small bet',gist:'One you can lose without it hurting.'},
+          {a:'0:40:00',b:'1:25:00',m:'0:52:05',title:'The boring middle',gist:'Nine dull years before compounding shows.'},
+          {a:'1:25:00',b:'2:04:11',m:'1:37:40',title:'Knowing when to quit',gist:'Cut losing bets faster than feels polite.'}] }),
+
+E({ id:'ns57', show:'Night Shift', n:57, title:'Why we dream in stories', len:'2:47:55', hue:[268,300], when:'Nov 28',
+  sp:{H:{name:'Tess Morgan'},G:{name:'Ken Abe'}},
+  desc:"Sleep scientist Ken Abe on why dreams have plots.",
+  tr:[['00:03:00','H',"Ken, why stories? Why not just random pictures?"],
+      ['00:21:40','G',"Your brain hates loose ends. Give it random pictures and it will glue them into a plot."],
+      ['01:10:05','G',"Nightmares feel real because the part of you that checks facts is mostly asleep."],
+      ['02:20:30','G',"Keep a notebook by the bed. Dreams fade in about ten minutes."]],
+  theme:"Dreams are your brain stitching loose memories into a plot, with the fact-checker switched off.",
+  points:[["The brain glues random images into a plot.",'00:21:40'],["Nightmares feel real because fact-checking is asleep.",'01:10:05'],["Dreams fade in about ten minutes, so write them down.",'02:20:30']],
+  topics:[{a:'0:00:00',b:'0:15:00',m:'0:03:00',title:'Pictures or plots?',gist:'Why dreams come out as stories.'},
+          {a:'0:15:00',b:'0:58:00',m:'0:21:40',title:'The brain hates loose ends',gist:'Random images get glued into a plot.'},
+          {a:'0:58:00',b:'1:50:00',m:'1:10:05',title:'Why nightmares feel real',gist:'The fact-checker is mostly asleep.'},
+          {a:'1:50:00',b:'2:47:55',m:'2:20:30',title:'Remembering your dreams',gist:'They fade in ten minutes; keep a notebook.'}],
+  qa:{"Why do nightmares feel so real?":{status:'Read the Transcript · found 1 moment',
+      a:[['b','Because the part of you that checks facts is mostly asleep.'],' Ken says the dreaming brain still builds a plot, but nothing questions it ',['t','01:10:05'],'.'],
+      m:['01:10:05'], note:'Nightmares feel real because the fact-checking part of the brain is asleep.'}},
+  chats:[{id:'n1',title:'Nightmares',topic:null,msgs:[{q:'Why do nightmares feel so real?',topic:null}]}],
+  last:'chat/n1' }),
+
+// the one you add with the paste box
+E({ id:'dw31', show:'Deep Water', n:31, title:'What the ocean floor remembers', len:'3:41:20', hue:[200,225], when:'just now', added:false,
+  sp:{H:{name:'Lena Park'},G:{name:'Marcus Hale'}},
+  desc:"Marine geologist Marcus Hale on sea-floor cores, ash layers, and what three miles of mud say about the last ice age.",
+  chapters:[['0:00:00','Intro'],['0:06:10','How you drill the sea floor'],['0:41:00','Reading a mud core'],['1:22:30','The ash layer'],['2:15:00','Ice ages in the mud'],['3:02:00',"What we still don't know"]],
+  tr:[['00:00:20','H',"This is Deep Water. I'm Lena Park, and today Marcus Hale is going to make you care about mud."],
+      ['00:06:30','G',"You drop a hollow pipe from a ship, three miles down, and pull up a column of the past."],
+      ['00:44:12','G',"Every centimetre is roughly a thousand years. You read it like tree rings, just slower."],
+      ['01:25:02','G',"There's a pale stripe in almost every core from that region. That's one volcano, one bad week, seventy thousand years ago."],
+      ['02:19:40','G',"The ice ages are right there in the shells. Colder water, different creatures, different chemistry."],
+      ['03:05:15','G',"Honestly? We've mapped less of the sea floor than the surface of Mars."]],
+  theme:"Three miles of sea-floor mud is a diary of the planet, and we've barely opened it.",
+  points:[["Cores are columns of the past, pulled up with a hollow pipe.",'00:06:30'],["About a thousand years per centimetre, read like tree rings.",'00:44:12'],["One pale ash stripe marks a single eruption 70,000 years ago.",'01:25:02'],["Shell chemistry records the ice ages.",'02:19:40'],["We've mapped less sea floor than Mars.",'03:05:15']],
+  topics:[{a:'0:00:00',b:'0:06:10',m:'0:00:20',title:'Why mud matters',gist:'Lena sets up why a geologist cares about sea-floor mud.'},
+          {a:'0:06:10',b:'0:41:00',m:'0:06:30',title:'Drilling three miles down',gist:'A hollow pipe from a ship pulls up a column of the past.'},
+          {a:'0:41:00',b:'1:22:30',m:'0:44:12',title:'Reading a core',gist:'Roughly a thousand years per centimetre.'},
+          {a:'1:22:30',b:'2:15:00',m:'1:25:02',title:'One volcano, one bad week',gist:'The pale ash stripe found across the region.'},
+          {a:'2:15:00',b:'3:02:00',m:'2:19:40',title:'Ice ages in the shells',gist:'Colder water, different creatures, different chemistry.'},
+          {a:'3:02:00',b:'3:41:20',m:'3:05:15',title:"What we still don't know",gist:"We've mapped less sea floor than Mars."}] }),
+];
+// starting notes (answers kept earlier)
+(() => {
+  const ss = EPS.find(e => e.id==='ss214'), q = ss.qa[FIRST_Q];
+  ss.notes.push({q:FIRST_Q, note:q.note, m:q.m, chat:'c1'});
+  const ns = EPS.find(e => e.id==='ns57'), n = ns.qa['Why do nightmares feel so real?'];
+  ns.notes.push({q:'Why do nightmares feel so real?', note:n.note, m:n.m, chat:'n1'});
+})();
+
+const STEPS = [
+  {lab:'Get audio',  doing:'Getting the audio',       eta:'under a minute', d:2.5},
+  {lab:'Transcript', doing:'Writing the Transcript',  eta:'about 2 min',    d:7},
+  {lab:'Speakers',   doing:"Finding who's speaking",  eta:'about 1 min',    d:3.5},
+  {lab:'Summary',    doing:'Writing the Summary',     eta:'about 2 min',    d:6},
+];
+const ready  = e => !e.p || e.p.step >= 4;
+const hasTr  = e => !e.p || e.p.step >= 2;
+const hasSpk = e => !e.p || e.p.step >= 3;
+const spk = (e, k) => hasSpk(e) ? e.sp[k].name : (k === 'H' ? 'Speaker 1' : 'Speaker 2');
+const lineAt = (e, sec) => { let L = e.tr[0]; for (const l of e.tr) if (l[0] <= sec) L = l; return L; };
+const nowIdx = e => { let i = -1; e.tr.forEach((l, k) => { if (l[0] <= e.at) i = k; }); return i; };
+
+function answer(e, msg){
+  if (e.qa[msg.q]) return e.qa[msg.q];
+  const tp = msg.topic != null ? e.topics[msg.topic] : null;
+  const m = tp ? tp.m : e.tr[Math.min(1, e.tr.length-1)][0];
+  return {status:'Read the Transcript · found 1 moment',
+    a:[['b','Prototype answer.'],' The real app reads the whole Transcript and answers here, linking each claim to its moment, like this one ',['t',m],'.'],
+    m:[m], note:'(Prototype) ' + msg.q};
+}
+
+// ---------- state ----------
+const S = { r:{v:'home'}, theme:'dark', first:false, tx:false, video:false, playing:false, thinking:null, fresh:null, why:false };
+const cur = () => S.r.v === 'ep' ? EPS.find(x => x.id === S.r.id) : null;
+const curChat = () => { const e = cur(); return e && S.r.sub === 'chat' ? e.chats.find(c => c.id === S.r.chat) : null; };
+
+// ---------- views ----------
+const cover = (e, cls='') => `<div class="cover art ${cls}" style="--h1:${e.hue[0]};--h2:${e.hue[1]}"><span class="cn">#${e.n}</span><span class="cs">${esc(e.show)}</span>${cls ? '' : `<span class="len">${fmt(e.len)}</span>`}</div>`;
+const chip = (sec, epId) => `<button class="chip" data-act="seek" data-t="${sec}" ${epId ? `data-ep="${epId}"` : ''}>${ic('play',9)}${fmt(sec)}</button>`;
+const sug = q => `<button class="sg" data-act="askq" data-q="${encodeURIComponent(q)}">${esc(q)}</button>`;
+const shown = () => EPS.filter(e => e.added && (!S.first || e.fresh));
+
+function htop(){
+  const has = shown().length;
+  return `<header class="htop"><div class="logo"><i>${ic('play',11)}</i>Pod_Convo</div><span class="badge">Sample data</span>
+    <div class="hr">${has && S.r.v==='home' ? `<label class="hsearch">${ic('search',14)}<input id="hsearch" placeholder="Search Episodes"></label>` : ''}
+      ${S.r.v==='notes' ? `<button class="tbtn" data-act="go" data-href="#/">${ic('back',15)} Episodes</button>` : `<button class="tbtn" data-act="go" data-href="#/notes">${ic('keep',15)} All notes</button>`}
+      <button class="iconbtn" data-act="toast" data-msg="Settings aren't in this prototype." aria-label="Settings">${ic('gear',17)}</button></div></header>`;
+}
+const pasteBox = big => `<form class="pbox ${big?'big':''}" data-form="paste"><span class="pl">${ic('link',18)}</span><input id="paste" autocomplete="off" placeholder="Paste a YouTube link"><button class="add" type="submit">Add</button></form><button class="sample" data-act="sample">Try a sample link</button>`;
+
+function card(e){
+  const w = !ready(e), ov = w ? (e.p.step + e.p.pct)/4*100 : 100;
+  const st = w
+    ? `<div class="st"><span class="spin"></span><span data-pct="${e.id}">${STEPS[e.p.step].doing} · ${Math.round(e.p.pct*100)}%</span></div><div class="prog"><i data-prog="${e.id}" style="width:${ov}%"></i></div>`
+    : e.isNew ? `<div class="st"><span class="dot"></span>New · ready to read</div>`
+    : `<div class="st">${e.chats.length} ${e.chats.length===1?'Chat':'Chats'} · ${e.notes.length} ${e.notes.length===1?'note':'notes'}</div>`;
+  return `<button class="card ${e.fresh&&w?'fresh':''} ${w?'working':''}" data-act="go" data-href="#/ep/${e.id}" data-title="${esc((e.title+' '+e.show).toLowerCase())}">${cover(e)}<h3>${esc(e.title)}</h3><div class="meta">${esc(e.show)} · added ${e.when}</div>${st}</button>`;
+}
+
+function viewHome(){
+  const list = shown();
+  if (!list.length) return `<div class="home" id="home">${htop()}<div class="empty"><div class="ein">
+    <h1>Paste a podcast link to start.</h1>
+    <p class="sub">Pod_Convo turns a YouTube Episode into a Transcript, a Summary and a Chat. All on your Mac.</p>
+    ${pasteBox(true)}
+    <ol class="how"><li><b>1</b>Paste a link<span>Any YouTube Episode</span></li><li><b>2</b>We write the Transcript<span>About 5 min, on your Mac</span></li><li><b>3</b>Read the Summary, then chat<span>Every answer links to the moment</span></li></ol>
+  </div></div></div>`;
+  return `<div class="home" id="home">${htop()}<div class="hwrap"><section class="paste">${pasteBox(false)}</section>
+    <div class="sec-h">Episodes <span class="badge">${list.length}</span></div><div class="grid">${list.map(card).join('')}</div></div></div>`;
+}
+
+function viewNotes(){
+  const groups = EPS.filter(e => e.added && e.notes.length).map(e => `<section class="ngroup">
+    <button class="nghead" data-act="go" data-href="#/ep/${e.id}">${cover(e,'mini')}<div><b>${esc(e.title)}</b><span>${esc(e.show)} · ${e.notes.length} ${e.notes.length===1?'note':'notes'}</span></div></button>
+    ${e.notes.slice().reverse().map(n => noteCard(e, n, true)).join('')}</section>`).join('');
+  return `<div class="home" id="home">${htop()}<div class="hwrap"><div class="col"><div class="phead"><h1>All notes</h1><p>Every answer you kept, by Episode.</p></div>
+    ${groups || `<div class="soon">${ic('keep',18)}<div><b>No notes yet</b><span>In any Chat, press Keep on an answer and it lands here.</span></div></div>`}</div></div></div>`;
+}
+const noteCard = (e, n, all) => `<div class="note"><h3>${esc(n.q)}</h3><p>${esc(n.note)}</p><div class="nrow">${n.m.map(x => chip(x, all ? e.id : '')).join('')}<span class="sp"></span><button class="act" data-act="go" data-href="#/ep/${e.id}/chat/${n.chat}">${ic('chat',14)} Open in Chat</button></div></div>`;
+
+function viewEp(){
+  const e = cur(), sub = S.r.sub;
+  const body = sub === 'chat' ? chatView(e) : sub === 'notes' ? notesView(e) : overview(e);
+  return `<div class="ep">${rail(e)}<main class="main">${mtop(e)}<div class="scroll" id="scroll">${body}</div><div class="fadeb"></div>${dock(e)}</main>${txPanel(e)}</div>`;
+}
+
+function rail(e){
+  const r = S.r, ov = ready(e) ? 100 : (e.p.step + e.p.pct)/4*100;
+  const chats = e.chats.slice().reverse().map(c => `<button class="nav ${r.sub==='chat'&&r.chat===c.id?'on':''}" data-act="go" data-href="#/ep/${e.id}/chat/${c.id}">${ic('chat',15)}<span>${esc(c.title)}</span></button>`).join('');
+  return `<aside class="rail">
+    <button class="back" data-act="go" data-href="#/">${ic('back',16)} Episodes</button>
+    <div class="rhead">${cover(e,'mini')}<div><b>${esc(e.title)}</b><span>${esc(e.show)} · #${e.n}</span></div></div>
+    <button class="nav ${r.sub==='overview'?'on':''}" data-act="go" data-href="#/ep/${e.id}/overview">${ic('doc',16)}<span>Overview</span>${ready(e)?'':'<em><span class="spin"></span></em>'}</button>
+    <button class="nav ${r.sub==='notes'?'on':''}" data-act="go" data-href="#/ep/${e.id}/notes">${ic('keep',16)}<span>Notes</span><em>${e.notes.length||''}</em></button>
+    <div class="rsec"><span>Chats</span>${hasTr(e) ? `<button class="iconbtn sm" data-act="newchat" aria-label="New Chat" title="New Chat">${ic('plus',14)}</button>` : ''}</div>
+    ${chats || `<p class="rnote">${hasTr(e) ? 'No Chats yet. Ask below, or pick a topic in the Overview.' : 'Chat opens when the Transcript is ready.'}</p>`}
+    ${ready(e) ? '' : `<div class="rwork"><div class="st"><span class="spin"></span><span data-pct="${e.id}">${STEPS[e.p.step].doing} · ${Math.round(e.p.pct*100)}%</span></div><div class="prog"><i data-prog="${e.id}" style="width:${ov}%"></i></div></div>`}
+  </aside>`;
+}
+
+function mtop(e){
+  const c = curChat();
+  const title = S.r.sub === 'chat' && c ? esc(c.title) : S.r.sub === 'notes' ? 'Notes' : 'Overview';
+  return `<div class="mtop"><div class="tt">${title}</div><div class="r"><button class="tbtn ${S.tx?'on':''}" data-act="tx" id="txbtn">${ic('text',15)} Transcript</button></div></div>`;
+}
+
+function hero(e){
+  return `<div class="hero">${cover(e)}<div><div class="kicker">${esc(e.show)} · Episode ${e.n} <span class="badge">Sample</span></div>
+    <h1>${esc(e.title)}</h1><div class="people">${fmt(e.len)} · ${esc(e.sp.H.name)} (Host) · ${esc(e.sp.G.name)} (Guest)</div>
+    <div class="btns"><button class="pbtn" data-act="seek" data-t="${e.at}">${ic('play',13)} ${e.at ? 'Resume at ' + fmt(e.at) : 'Play'}</button>
+    ${hasTr(e) ? `<button class="gbtn" data-act="tx">${ic('text',15)} Transcript</button>` : ''}</div></div></div>`;
+}
+
+function overview(e){
+  if (!ready(e)) return working(e);
+  return `<div class="col">${hero(e)}
+    <section class="blk"><h2>Theme</h2><p class="theme">${esc(e.theme)}</p></section>
+    <section class="blk"><h2>Key points</h2><ul class="points">${e.points.map(([x,a]) => `<li><span class="bd"></span><span>${esc(x)} ${chip(a)}</span></li>`).join('')}</ul></section>
+    <section class="blk"><h2>Topic timeline <span>${e.topics.length} topics</span></h2>
+      <div class="tbar">${e.topics.map((tp,i) => `<button class="seg" style="flex:${tp.b-tp.a}" data-act="seg" data-i="${i}" title="${esc(tp.title)}">${i+1}</button>`).join('')}<i class="ph" id="ph" style="left:${e.at/e.len*100}%"></i></div>
+      <div class="tticks"><span>0:00</span><span>${fmt(e.len)}</span></div>
+      ${e.topics.map((tp,i) => `<div class="topic" id="tp${i}"><div class="when">${fmt(tp.a)}<span>to ${fmt(tp.b)}</span></div><div>
+        <h3>${esc(tp.title)}</h3><p>${esc(tp.gist)}</p>
+        <div class="tacts"><button class="askabout" data-act="askabout" data-i="${i}">${ic('chat',14)} Ask about this</button><button class="gbtn sm" data-act="seek" data-t="${tp.a}">${ic('play',10)} Play from ${fmt(tp.a)}</button></div></div></div>`).join('')}
+    </section></div>`;
+}
+
+function working(e){
+  const s = e.p.step;
+  return `<div class="col">${hero(e)}
+    <section class="steps"><div class="srow">${STEPS.map((st,i) => `<div class="step ${i<s?'done':i===s?'now':''}">
+      <div class="lab">${i<s ? `<span class="ok">${ic('check',10)}</span>` : i===s ? '<span class="spin"></span>' : '<span class="wait"></span>'}${st.lab}</div>
+      <div class="sbar"><i ${i===s?`data-sprog="${e.id}"`:''} style="width:${i<s?100:i===s?e.p.pct*100:0}%"></i></div>
+      <div class="eta">${i<s ? 'Done' : i===s ? st.eta + ' left' : st.eta}</div></div>`).join('')}</div>
+      ${s < 2 ? `<p class="smsg">${ic('chat',15)} Chat opens when the Transcript is ready. You can leave this page; Home shows the progress.</p>`
+              : `<p class="smsg go">${ic('check',15)} The Transcript is ready. Ask anything below while the Summary is written.</p>`}
+    </section>
+    <section class="blk"><h2>About <span>from YouTube</span></h2><p class="desc">${esc(e.desc)}</p></section>
+    <section class="blk"><h2>Chapters <span>from YouTube</span></h2>${e.chapters.map(([a,x]) => `<button class="chap" data-act="seek" data-t="${a}"><span class="ct">${fmt(a)}</span>${esc(x)}</button>`).join('')}</section>
+    <section class="blk"><div class="soon">${ic('doc',18)}<div><b>Theme, Key points and the Topic timeline</b><span>Show up here when the Summary is written. ${s<3 ? 'About 3 min.' : 'About 2 min.'}</span></div></div></section>
+  </div>`;
+}
+
+function chatView(e){
+  const c = curChat(); if (!c) return overview(e);
+  const tp = c.topic != null ? e.topics[c.topic] : null;
+  let h = '<div class="col">';
+  if (tp) h += `<div class="ctx"><span class="cl">Chat about</span><b>${esc(tp.title)}</b><span class="rg">${fmt(tp.a)} to ${fmt(tp.b)}</span>${chip(tp.a)}</div>`;
+  if (!c.msgs.length) {
+    h += tp ? `<div class="cstart left"><h2>Try asking</h2><div class="sugs">${tp.qs.map(sug).join('')}</div></div>`
+            : `<div class="cstart"><h1>What do you want to know?</h1><p>Every answer links to the moment in the video.</p><div class="sugs">${e.sugg.map(sug).join('')}</div></div>`;
+  }
+  c.msgs.forEach((m, i) => {
+    h += `<div class="user">${esc(m.q)}</div>`;
+    h += (S.thinking === c.id && i === c.msgs.length-1) ? `<div class="status think"><i></i>Reading the Transcript…</div>` : ans(e, c, i);
+  });
+  if (c.msgs.length && S.thinking !== c.id) {
+    const rel = (tp ? tp.qs : e.sugg).filter(q => !c.msgs.some(m => m.q === q)).slice(0, 3);
+    if (rel.length) h += `<div class="related"><h2>Related</h2><div class="sugs">${rel.map(sug).join('')}</div></div>`;
+  }
+  return h + '</div>';
+}
+
+function ans(e, c, i){
+  const m = c.msgs[i], a = answer(e, m), kept = e.notes.some(n => n.chat === c.id && n.q === m.q);
+  const seg = x => typeof x === 'string' ? esc(x) : x[0] === 'b' ? `<b>${esc(x[1])}</b>` : chip(x[1]);
+  const fresh = S.fresh && S.fresh.c === c.id && S.fresh.i === i;
+  return `<div class="ans ${fresh?'fresh':''}"><div class="status"><i></i>${a.status}</div><div class="answer">${a.a.map(seg).join('')}</div>
+    <div class="moments">${a.m.map(x => { const L = lineAt(e, x); return `<button class="mcard" data-act="seek" data-t="${x}"><div class="top">${ic('play',10)}<b>${fmt(x)}</b> · ${esc(spk(e, L[1]))}</div><p>${esc(L[2])}</p></button>`; }).join('')}</div>
+    <div class="acts"><button class="act ${kept?'kept':''}" data-act="keep" data-c="${c.id}" data-i="${i}">${ic(kept?'kept':'keep',15)} ${kept ? 'Kept in Notes' : 'Keep'}</button><button class="act" data-act="toast" data-msg="Copied (prototype).">${ic('copy',15)} Copy</button></div></div>`;
+}
+
+function notesView(e){
+  return `<div class="col"><div class="phead"><h1>Notes</h1><p>Answers you kept from this Episode, with links back to the moment.</p></div>
+    ${e.notes.length ? e.notes.slice().reverse().map(n => noteCard(e, n, false)).join('')
+      : `<div class="soon">${ic('keep',18)}<div><b>No notes yet</b><span>In a Chat, press Keep on any answer and it lands here.</span></div></div>`}</div>`;
+}
+
+function dock(e){
+  const on = hasTr(e), c = curChat(), tp = c && c.topic != null ? e.topics[c.topic] : null;
+  const st = `--h1:${e.hue[0]};--h2:${e.hue[1]}`;
+  const ph = !on ? 'Chat opens when the Transcript is ready…' : tp ? 'Ask about this topic…' : 'Ask about this Episode…';
+  return `<div class="dock"><div class="npw">
+      ${S.video ? `<div class="video art" style="${st}"><span class="vp">${ic(S.playing?'pause':'play',22)}</span><span class="vt" id="vt">YouTube · ${fmt(e.at)}</span><button class="vx" data-act="video" aria-label="Hide video">${ic('x',13)}</button></div>` : ''}
+      <div class="np" id="np"><button class="th art" style="${st}" data-act="video" aria-label="Show video" title="Show video">${ic('expand',14)}</button>
+        <button class="pp" data-act="play" aria-label="Play or pause">${ic(S.playing?'pause':'play',13)}</button>
+        <div class="nt"><b id="npTime">${fmt(e.at)}</b> / ${fmt(e.len)}<div class="bar"><i id="npBar" style="width:${e.at/e.len*100}%"></i></div></div></div></div>
+    <form class="ask ${on?'':'off'}" data-form="ask">
+      ${tp ? `<span class="tchip">About: ${esc(tp.title)}<button type="button" data-act="cleartopic" aria-label="Remove topic">${ic('x',10)}</button></span>` : ''}
+      <div class="arow"><input id="ask" autocomplete="off" ${on?'':'disabled'} placeholder="${ph}"><button class="send" ${on?'':'disabled'} aria-label="Send">${ic('up',16)}</button></div>
+    </form></div>`;
+}
+
+function txPanel(e){
+  let body;
+  if (hasTr(e)) {
+    const ni = nowIdx(e);
+    body = `<label class="search">${ic('search',14)}<input id="txq" placeholder="Search the Transcript"></label>
+      <div class="list" id="txlist"><div class="xnote">Sample excerpt: the real Transcript has every line.</div>
+      ${e.tr.map((l,i) => `${i ? '<div class="gap">· · ·</div>' : ''}<div class="tl ${i===ni?'now':''}" data-act="seek" data-t="${l[0]}" data-i="${i}"><span class="tt">${fmt(l[0])}</span><div><b>${esc(spk(e,l[1]))}</b><p>${esc(l[2])}</p></div></div>`).join('')}</div>`;
+  } else body = `<div class="txwait"><span class="spin"></span><p>The Transcript shows up here as soon as it's written: ${STEPS[1].eta}.</p></div>`;
+  const meta = hasTr(e) ? (hasSpk(e) ? '2 speakers' : 'naming speakers…') : '';
+  return `<aside class="tx ${S.tx?'open':''}" id="tx"><div class="in"><div class="h">${ic('text',16)} Transcript <span class="sm">${meta}</span><button class="iconbtn" style="margin-left:auto" data-act="tx" aria-label="Close Transcript">${ic('x',14)}</button></div>${body}</div></aside>`;
+}
+
+// ---------- why notes (prototype only) ----------
+const WHY = {
+  empty:["First run: pasting a link is the only thing to do, so it's the only thing on screen.","The 3 steps say what happens and how long, so the wait isn't a surprise."],
+  home:["The paste box is on top: it's the main action here.","A new Episode shows progress on its own card. No loading screen to babysit.","You can open any card, even one still working.","“New” marks Episodes that finished while you were away."],
+  working:["The page opens right away with real info from YouTube: title, people, chapters. No grey boxes.","Each step says how long it takes. The demo is sped up; the real app is about 5 min plus the Summary.","Chat unlocks when the Transcript is done, before the Summary.","The video can play right away: it streams from YouTube."],
+  overview:["First visit lands here. Once you've chatted, the Episode reopens to your last Chat.","Every point has a ▶ link to its moment.","The bar is the whole Episode; each block is a topic. Click one to jump to it.","“Ask about this” starts a Chat already focused on that topic."],
+  chat:["Your question is a small bubble. The answer has no bubble, so it reads like a page.","Hover a time chip to see the quote. Click it to play and open the Transcript at that line.","Keep saves the answer as a note. Nothing to write by hand.","Topic Chats show the topic in the Ask box. Remove it to ask about anything."],
+  notes:["A note is a kept answer plus its moments.","“Open in Chat” takes you back to where it came from."],
+  allnotes:["Every kept answer, grouped by Episode.","No links between Episodes: out of scope for v1."],
+};
+function whyKey(){
+  if (S.r.v === 'notes') return 'allnotes';
+  if (S.r.v === 'home') return shown().length ? 'home' : 'empty';
+  if (S.r.sub === 'chat') return 'chat';
+  if (S.r.sub === 'notes') return 'notes';
+  return ready(cur()) ? 'overview' : 'working';
+}
+
+// ---------- render ----------
+let lastKey = '';
+function render(){
+  const key = location.hash, same = key === lastKey; lastKey = key;
+  const a = document.activeElement, fid = a && a.id, sel = a && a.selectionStart;
+  const vals = {}, sc = {};
+  if (same) {
+    document.querySelectorAll('#app input[id]').forEach(i => vals[i.id] = i.value);
+    ['scroll','txlist','home'].forEach(id => { const el = document.getElementById(id); if (el) sc[id] = el.scrollTop; });
+  }
+  document.body.className = S.theme;
+  $('#app').innerHTML = S.r.v === 'ep' ? viewEp() : S.r.v === 'notes' ? viewNotes() : viewHome();
+  for (const id in vals) { const el = document.getElementById(id); if (el) el.value = vals[id]; }
+  for (const id in sc) { const el = document.getElementById(id); if (el) el.scrollTop = sc[id]; }
+  if (same && fid) { const el = document.getElementById(fid); if (el && !el.disabled) { el.focus(); try { el.setSelectionRange(sel, sel); } catch(_){} } }
+  applySearch(); applyTxq();
+  S.fresh = null;
+  const w = $('#why'); w.hidden = !S.why;
+  if (S.why) w.innerHTML = `<b>Why it's like this</b><ul>${WHY[whyKey()].map(x => `<li>${x}</li>`).join('')}</ul>`;
+  $('#pTheme').textContent = S.theme === 'dark' ? 'Light' : 'Dark';
+  $('#pFirst').classList.toggle('on', S.first);
+  $('#pWhy').classList.toggle('on', S.why);
+  $('#pop').classList.remove('show');
+}
+
+function route(){
+  const p = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const e = p[0] === 'ep' ? EPS.find(x => x.id === p[1] && x.added) : null;
+  if (e) {
+    if (!p[2] || (p[2] === 'chat' && !e.chats.find(c => c.id === p[3]))) {
+      history.replaceState(null, '', `#/ep/${e.id}/${e.last || 'overview'}`); return route();
+    }
+    if (S.r.v !== 'ep' || S.r.id !== e.id) { S.playing = false; S.tx = false; S.video = false; }
+    S.r = {v:'ep', id:e.id, sub:p[2], chat:p[3]};
+    if (p[2] === 'chat') e.last = 'chat/' + p[3];
+    if (ready(e)) e.isNew = false;
+  } else if (p[0] === 'notes') { S.r = {v:'notes'}; S.playing = false; }
+  else { S.r = {v:'home'}; S.playing = false; }
+  render();
+}
+const go = h => { if (location.hash === h) route(); else location.hash = h; };
+
+// ---------- actions ----------
+function centerNow(){ const n = $('#txlist .tl.now'), p = $('#txlist'); if (n && p) p.scrollTop = n.offsetTop - p.clientHeight/2 + n.offsetHeight/2; }
+function openTx(){ const el = $('#tx'); if (!el) return; el.classList.remove('open'); void el.offsetWidth; el.classList.add('open'); }
+function seek(sec, epId){
+  if (epId && (S.r.v !== 'ep' || S.r.id !== epId)) { go('#/ep/' + epId); setTimeout(() => seek(sec), 0); return; }
+  const e = cur(); if (!e) return;
+  e.at = sec; S.playing = true;
+  const wasOpen = S.tx; if (hasTr(e)) S.tx = true;
+  render();
+  if (S.tx && !wasOpen) openTx();
+  centerNow();
+  const np = $('#np'); if (np) { np.classList.remove('flash'); void np.offsetWidth; np.classList.add('flash'); }
+}
+function toggleTx(){
+  S.tx = !S.tx;
+  $('#tx').classList.toggle('open', S.tx);
+  $('#txbtn').classList.toggle('on', S.tx);
+  if (S.tx) centerNow();
+}
+function newChat(e, topic, q){
+  const c = {id:'c' + Date.now(), title: topic != null ? e.topics[topic].title : (q ? trunc(q) : 'New Chat'), topic, msgs:[]};
+  e.chats.push(c); return c;
+}
+function sendQ(q){
+  const e = cur(); if (!e || !hasTr(e)) return;
+  let c = curChat();
+  if (!c) c = newChat(e, null, q);
+  if (c.title === 'New Chat') c.title = trunc(q);
+  c.msgs.push({q, topic:c.topic});
+  S.thinking = c.id;
+  const h = `#/ep/${e.id}/chat/${c.id}`;
+  if (location.hash !== h) go(h); else render();
+  const sb = () => { const s = $('#scroll'); if (s) s.scrollTop = s.scrollHeight; };
+  sb();
+  setTimeout(() => { S.thinking = null; S.fresh = {c:c.id, i:c.msgs.length-1}; render(); sb(); }, 900);
+}
+function keep(cid, i){
+  const e = cur(), c = e.chats.find(x => x.id === cid), m = c.msgs[i];
+  const k = e.notes.findIndex(n => n.chat === cid && n.q === m.q);
+  if (k >= 0) { e.notes.splice(k, 1); toast('Removed from Notes.'); }
+  else { const a = answer(e, m); e.notes.push({q:m.q, note:a.note, m:a.m, chat:cid}); toast("Kept. It's in Notes."); }
+  render();
+}
+function jumpTopic(i){
+  document.querySelectorAll('.seg').forEach((s,k) => s.classList.toggle('on', k === i));
+  const row = $('#tp' + i), sc = $('#scroll'); if (!row || !sc) return;
+  sc.scrollTo({top: row.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 140, behavior:'smooth'});
+  row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1200);
+}
+function addSample(){
+  const e = EPS.find(x => x.id === 'dw31');
+  if (e.added) { toast('The prototype has one sample to add. Press Restart to try again.'); return; }
+  e.added = true; e.fresh = true; e.p = {step:0, pct:0};
+  EPS.splice(EPS.indexOf(e), 1); EPS.unshift(e);
+  $('#paste').value = '';
+  render();
+  toast('Added. Open it any time; it fills in as it works.');
+}
+function finish(e){
+  e.isNew = !(S.r.v === 'ep' && S.r.id === e.id);
+  toast('Ready: ' + e.title);
+}
+function toast(msg){ const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove('show'), 2600); }
+function applySearch(){ const i = $('#hsearch'); if (!i) return; const q = i.value.trim().toLowerCase(); document.querySelectorAll('.card[data-title]').forEach(c => c.style.display = !q || c.dataset.title.includes(q) ? '' : 'none'); }
+function applyTxq(){ const i = $('#txq'); if (!i) return; const q = i.value.trim().toLowerCase();
+  document.querySelectorAll('#txlist .tl').forEach(l => l.style.display = !q || l.textContent.toLowerCase().includes(q) ? '' : 'none');
+  document.querySelectorAll('#txlist .gap').forEach(g => g.style.display = q ? 'none' : ''); }
+function saveParams(){ const u = new URL(location.href); u.searchParams.set('theme', S.theme); if (S.first) u.searchParams.set('first','1'); else u.searchParams.delete('first'); history.replaceState(null, '', u); }
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const e = cur();
+  switch (b.dataset.act) {
+    case 'go': go(b.dataset.href); break;
+    case 'seek': seek(+b.dataset.t, b.dataset.ep); break;
+    case 'play': S.playing = !S.playing; render(); break;
+    case 'video': S.video = !S.video; render(); break;
+    case 'tx': toggleTx(); break;
+    case 'seg': jumpTopic(+b.dataset.i); break;
+    case 'askabout': { const c = newChat(e, +b.dataset.i); go(`#/ep/${e.id}/chat/${c.id}`); setTimeout(() => $('#ask') && $('#ask').focus(), 30); break; }
+    case 'newchat': { const c = newChat(e, null); go(`#/ep/${e.id}/chat/${c.id}`); setTimeout(() => $('#ask') && $('#ask').focus(), 30); break; }
+    case 'askq': sendQ(decodeURIComponent(b.dataset.q)); break;
+    case 'keep': keep(b.dataset.c, +b.dataset.i); break;
+    case 'cleartopic': { const c = curChat(); if (c) { c.topic = null; render(); } break; }
+    case 'sample': { const i = $('#paste'); i.value = 'https://www.youtube.com/watch?v=sample-deep-water-31'; i.focus(); break; }
+    case 'toast': toast(b.dataset.msg); break;
+    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; saveParams(); render(); break;
+    case 'first': S.first = !S.first; saveParams(); go('#/'); break;
+    case 'skip': EPS.forEach(x => { if (x.added && x.p && x.p.step < 4) { x.p.step = 4; finish(x); } }); render(); break;
+    case 'why': S.why = !S.why; render(); break;
+    case 'restart': location.hash = '#/'; location.reload(); break;
+  }
+});
+document.addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = ev.target.dataset.form;
+  if (f === 'paste') { if (!$('#paste').value.trim()) { toast('Paste a link first, or try the sample link.'); return; } addSample(); }
+  if (f === 'ask') { const i = $('#ask'), q = i.value.trim(); if (!q) return; i.value = ''; sendQ(q); }
+});
+document.addEventListener('input', ev => { if (ev.target.id === 'hsearch') applySearch(); if (ev.target.id === 'txq') applyTxq(); });
+document.addEventListener('keydown', ev => {
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (ev.key === '/' && !typing && $('#ask') && !$('#ask').disabled) { ev.preventDefault(); $('#ask').focus(); }
+  if (ev.key === 'Escape') { if (S.video) { S.video = false; render(); } else if (S.tx) toggleTx(); }
+});
+document.addEventListener('mouseover', ev => {
+  const pop = $('#pop'), c = ev.target.closest('.chip[data-t]');
+  if (!c) { pop.classList.remove('show'); return; }
+  const e = c.dataset.ep ? EPS.find(x => x.id === c.dataset.ep) : cur();
+  if (!e || !hasTr(e)) return;
+  const L = lineAt(e, +c.dataset.t);
+  pop.innerHTML = `<b>${esc(spk(e, L[1]))} · ${fmt(L[0])}</b><q>${esc(L[2])}</q>`;
+  const r = c.getBoundingClientRect();
+  let y = r.bottom + 8; if (y + pop.offsetHeight > innerHeight - 10) y = r.top - 8 - pop.offsetHeight;
+  pop.style.left = Math.min(r.left, innerWidth - 316) + 'px'; pop.style.top = y + 'px';
+  pop.classList.add('show');
+});
+
+// playback clock
+setInterval(() => {
+  if (!S.playing || S.r.v !== 'ep') return;
+  const e = cur(); e.at = Math.min(e.at + 1, e.len);
+  const set = (id, f) => { const el = document.getElementById(id); if (el) f(el); };
+  set('npTime', el => el.textContent = fmt(e.at));
+  set('npBar', el => el.style.width = e.at/e.len*100 + '%');
+  set('ph', el => el.style.left = e.at/e.len*100 + '%');
+  set('vt', el => el.textContent = 'YouTube · ' + fmt(e.at));
+  const ni = nowIdx(e);
+  document.querySelectorAll('#txlist .tl').forEach(l => l.classList.toggle('now', +l.dataset.i === ni));
+}, 1000);
+
+// fake processing (sped up)
+setInterval(() => {
+  for (const e of EPS) {
+    if (!e.added || !e.p || e.p.step >= 4) continue;
+    e.p.pct += 0.1 / STEPS[e.p.step].d;
+    if (e.p.pct >= 1) {
+      e.p.step++; e.p.pct = 0;
+      if (e.p.step === 2 && S.r.v === 'ep' && S.r.id === e.id) toast('Transcript ready. You can ask now.');
+      if (e.p.step >= 4) finish(e);
+      render();
+    } else {
+      const ov = (e.p.step + e.p.pct)/4*100;
+      document.querySelectorAll(`[data-prog="${e.id}"]`).forEach(i => i.style.width = ov + '%');
+      document.querySelectorAll(`[data-sprog="${e.id}"]`).forEach(i => i.style.width = e.p.pct*100 + '%');
+      document.querySelectorAll(`[data-pct="${e.id}"]`).forEach(s => s.textContent = `${STEPS[e.p.step].doing} · ${Math.round(e.p.pct*100)}%`);
+    }
+  }
+}, 100);
+
+// boot
+const qp = new URLSearchParams(location.search);
+S.theme = qp.get('theme') === 'light' ? 'light' : 'dark';
+S.first = qp.get('first') === '1';
+S.why = qp.get('why') === '1';
+window.addEventListener('hashchange', route);
+if (!location.hash) history.replaceState(null, '', '#/');
+route();
+</script>
+</body>
+</html>
