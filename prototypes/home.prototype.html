@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<!--
+  THROWAWAY PROTOTYPE. Never merge. Branch: prototype/look-and-feel.
+  Question it answers (ticket "What does adding an Episode and waiting for it look like?"):
+  how do you paste a link, watch it get made (audio → Transcript → speakers → Summary), and find your Episodes again?
+  Three variants, switchable via ?variant=A|B|C and the bar at the bottom (or ← →):
+    A  Grid      paste box on top, Episode cards in a grid, progress lives on the card, you stay on Home
+    B  Library   sidebar of Shows + dense list, ⌘V anywhere, a Queue panel shows everything being made
+    C  Paste-first  one big box in the middle (like a new chat), pasting jumps straight into the Episode
+  All variants open the same Hub (layout B, already decided) in its "still being made" state.
+  Assumption shown here, not decided: one Episode is made at a time; others wait in line.
+  Fake data. Demo time is sped up (~25 s instead of ~6 min). Nothing is saved.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Add an Episode</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+input{font:inherit;color:inherit;background:none;border:0;outline:0;min-width:0}
+input::placeholder{color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible{outline:none}
+body.dark{--bg:#0d0d0e;--panel:#121214;--ink:#ececec;--muted:#8e8e93;--dim:#55555b;--line:#242427;--card:#19191b;--card2:#242427;--accent:#ff8a4c;--on-accent:#1a0d05;--soft:rgba(255,138,76,.13);--input:#171719;--sh:0 10px 30px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.05)}
+body.light{--bg:#efede7;--panel:#e7e4dc;--ink:#1d1c1a;--muted:#6f6b63;--dim:#aaa59b;--line:#d9d5cb;--card:#f8f7f2;--card2:#dedad1;--accent:#1f6b4f;--on-accent:#fff;--soft:rgba(31,107,79,.11);--input:#fff;--sh:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(40,30,10,.08),0 0 0 1px rgba(0,0,0,.05)}
+#app{height:calc(100vh - 52px);overflow:hidden;position:relative}
+.serif{font-family:"Source Serif 4",Georgia,serif}
+.muted{color:var(--muted)}
+.ic{display:inline-block;flex:none}.ic svg{display:block;width:100%;height:100%}
+.spin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.art{color:#fff;background:radial-gradient(120% 100% at 90% 0%,hsl(var(--h1) 90% 64% / .85),transparent 55%),linear-gradient(145deg,hsl(var(--h1) 62% 40%),hsl(var(--h2) 58% 14%))}
+.gbtn{height:32px;padding:0 12px;border-radius:999px;background:var(--card2);font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.gbtn.ghost{background:transparent;color:var(--muted)}.gbtn.ghost:hover{background:var(--card2);color:var(--ink)}
+.pbtn{height:32px;padding:0 14px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:600;font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.link{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);color:var(--muted);font-size:13px}.link:hover{color:var(--ink)}
+.prog{height:4px;border-radius:2px;background:var(--card2);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--accent);transition:width .25s linear}
+.badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700}
+.toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 18px;font-size:13.5px;font-weight:550;box-shadow:var(--sh);z-index:50;display:flex;gap:12px;align-items:center}
+.toast button{text-decoration:underline;font-weight:700}
+
+/* paste box (shared look, used differently) */
+.paste{display:flex;align-items:center;gap:8px;min-height:58px;border-radius:29px;background:var(--input);box-shadow:var(--sh);padding:7px 7px 7px 20px}
+.paste input{flex:1;font-size:15.5px}
+.paste:focus-within{box-shadow:var(--sh),0 0 0 2px var(--soft)}
+.paste .go{height:44px;padding:0 18px;border-radius:22px;background:var(--accent);color:var(--on-accent);font-weight:650;font-size:14px}
+.paste .go[disabled]{opacity:.35;cursor:default}
+.hint{font-size:12.5px;color:var(--muted);margin-top:10px;display:flex;gap:14px;flex-wrap:wrap}
+.hint kbd{font:600 11px -apple-system,system-ui;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.err{color:#e5484d;font-size:13px;margin-top:8px}
+
+/* ---------- A: grid ---------- */
+.a-wrap{height:100%;overflow:auto}
+.a-top{display:flex;align-items:center;gap:12px;padding:16px 28px;position:sticky;top:0;background:var(--bg);z-index:5}
+.logo{font-weight:750;letter-spacing:-.02em;font-size:16px}
+.search{display:flex;align-items:center;gap:8px;height:34px;border-radius:17px;background:var(--card);padding:0 12px;width:260px;margin-left:auto;color:var(--muted)}
+.search input{flex:1;font-size:13.5px;color:var(--ink)}
+.a-in{max-width:1120px;margin:0 auto;padding:8px 28px 60px}
+.a-hero{max-width:720px;margin:26px auto 40px}
+.a-hero h1{font:500 30px/1.2 "Source Serif 4",Georgia,serif;letter-spacing:-.01em;margin:0 0 18px;text-align:center}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px;align-items:center}
+.fchip{height:30px;padding:0 12px;border-radius:999px;font-size:13px;color:var(--muted);border:1px solid var(--line)}
+.fchip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:26px 20px}
+.card{display:block;width:100%}
+.thumb{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden}
+.thumb .ts{position:absolute;left:12px;top:10px;font-size:11px;font-weight:650;opacity:.85}
+.thumb .tt{position:absolute;left:12px;right:72px;bottom:14px;font-weight:750;font-size:15px;letter-spacing:-.02em;line-height:1.15}
+.thumb .len{position:absolute;right:8px;bottom:8px;font-size:11px;font-weight:650;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:5px}
+.thumb .veil{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;flex-direction:column;justify-content:flex-end;padding:12px;gap:8px}
+.thumb .veil .st{font-size:12.5px;font-weight:600;display:flex;gap:8px;align-items:center}
+.thumb .veil .prog{background:rgba(255,255,255,.2)}
+.card .ct{font-weight:620;font-size:14.5px;margin:10px 0 2px;line-height:1.3;letter-spacing:-.01em}
+.card .cm{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.card:hover .thumb{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- B: library ---------- */
+.b{display:grid;grid-template-columns:232px 1fr;height:100%}
+.side{background:var(--panel);padding:16px 12px;overflow:auto;border-right:1px solid var(--line)}
+.side .logo{padding:2px 10px 16px;display:block}
+.nav{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:9px;font-size:14px;color:var(--muted)}
+.nav:hover,.nav.on{background:var(--card2);color:var(--ink)}
+.nav .n{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.nav .dot{width:18px;height:18px;border-radius:5px;flex:none}
+.side h4{font-size:11px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:20px 10px 6px}
+.b-main{overflow:auto;padding:18px 30px 60px}
+.b-head{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+.b-head h1{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0}
+.addpop{position:absolute;right:30px;top:62px;width:460px;background:var(--card);border-radius:16px;box-shadow:var(--sh);padding:16px;z-index:20}
+.addpop .paste{box-shadow:none;background:var(--input);border:1px solid var(--line)}
+.queue{background:var(--card);border-radius:16px;padding:14px 16px;margin:0 0 22px}
+.queue h3{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:13px;font-weight:650}
+.qrow{display:grid;grid-template-columns:56px 1fr 190px 70px;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.qrow:first-of-type{border-top:0}
+.qrow .mini{aspect-ratio:16/9;border-radius:6px}
+.qrow .qt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qrow .qs{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:7px}
+.dots{display:flex;gap:4px}
+.dots span{flex:1;height:6px;border-radius:3px;background:var(--card2)}
+.dots span.done{background:var(--accent)}
+.dots span.now{background:linear-gradient(90deg,var(--accent) var(--p),var(--card2) var(--p))}
+.dlab{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:4px}
+.rows{width:100%;border-collapse:collapse}
+.rows th{font-size:11.5px;font-weight:600;color:var(--muted);text-align:left;padding:0 10px 8px;border-bottom:1px solid var(--line)}
+.rows td{padding:9px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+.rows tr.r{cursor:pointer}.rows tr.r:hover td{background:var(--card)}
+.rows .mini{width:64px;aspect-ratio:16/9;border-radius:6px;display:block}
+.rows .tt{font-weight:600}.rows .sub{font-size:12.5px;color:var(--muted)}
+.rows .num{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
+
+/* ---------- C: paste-first ---------- */
+.c{height:100%;overflow:auto;display:flex;flex-direction:column}
+.c-top{display:flex;align-items:center;gap:10px;padding:16px 24px}
+.c-mid{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:680px;margin:0 auto;padding:0 24px 40px}
+.c-mid h1{font:500 34px/1.2 "Source Serif 4",Georgia,serif;letter-spacing:-.015em;margin:0 0 22px;text-align:center}
+.recent{margin-top:44px}
+.recent h4{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 8px;display:flex}
+.recent h4 button{margin-left:auto}
+.rrow{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;margin:0 -10px;border-radius:12px}
+.rrow:hover{background:var(--card)}
+.rrow .mini{width:72px;aspect-ratio:16/9;border-radius:7px;flex:none}
+.rrow .tt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rrow .sub{font-size:12.5px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.rrow .right{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.drawer{position:absolute;inset:0;background:var(--bg);z-index:10;overflow:auto}
+.drawer .in{max-width:760px;margin:0 auto;padding:20px 24px 60px}
+
+/* ---------- Hub (layout B, working state; shared) ---------- */
+.hub{display:grid;grid-template-rows:56px 1fr;height:100%}
+.hbar{display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line)}
+.hbar .ht{font-weight:650;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbar .hs{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.hbar .wk{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.strip{height:3px;background:var(--card2)}.strip i{display:block;height:100%;background:var(--accent);transition:width .25s linear}
+.hcols{display:grid;grid-template-columns:42% 1fr;min-height:0}
+.hl{overflow:auto;padding:18px 22px 40px;border-right:1px solid var(--line)}
+.hr{display:flex;flex-direction:column;min-height:0}
+.video{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden}
+.video .vs{position:absolute;left:16px;top:14px;font-size:12px;font-weight:600;opacity:.85}
+.video .vt{position:absolute;left:16px;right:16px;bottom:26px;font-size:19px;font-weight:750;letter-spacing:-.02em;line-height:1.12}
+.video .vp{position:absolute;inset:0;margin:auto;width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center}
+.tabs{display:flex;gap:4px;margin:16px 0 18px;border-bottom:1px solid var(--line)}
+.tab{height:36px;padding:0 12px;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:6px}
+.tab.on{color:var(--ink);border-color:var(--ink)}
+.steps{background:var(--card);border-radius:16px;padding:16px 18px;margin:0 0 22px}
+.steps h3{margin:0 0 12px;font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px}
+.steps h3 .r{margin-left:auto;font-weight:500;font-size:12.5px;color:var(--muted)}
+.step{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:6px 0;font-size:14px}
+.step .ok{width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.step .wait{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);margin-left:2px}
+.step .eta{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.step.todo{color:var(--muted)}
+.step .p{grid-column:2/4;margin-top:-2px}
+.steps .foot{display:flex;align-items:center;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.steps .foot button{margin-left:auto}
+.yt h4{font-size:11.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.yt p{margin:0 0 18px;font-size:14px;color:var(--muted)}
+.chap{display:flex;gap:12px;padding:6px 0;font-size:14px;border-bottom:1px solid var(--line)}
+.chap .tm{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px 0 6px;border-radius:999px;background:var(--card2);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;flex:none}
+.people{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.person{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:4px 12px 4px 4px;font-size:13px}
+.person i{width:24px;height:24px;border-radius:50%;background:var(--card2);display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.tline{display:grid;grid-template-columns:70px 1fr;gap:12px;padding:8px 0;font-size:15px}
+.tline .who{font-size:12px;font-weight:650;color:var(--muted)}
+.tline .tx{font-family:"Source Serif 4",Georgia,serif;font-size:16px;line-height:1.55}
+.tline .tm{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ghost-lines span{display:block;height:12px;border-radius:6px;background:var(--card2);margin:10px 0;opacity:.6}
+.chatcol{flex:1;overflow:auto;padding:28px 0}
+.chatin{max-width:640px;margin:0 auto;padding:0 28px}
+.chathead{display:flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:600}
+.lock{background:var(--card);border-radius:16px;padding:18px 20px;margin-top:8vh;text-align:center}
+.lock b{display:block;font-size:16px;margin-bottom:4px}
+.lock p{margin:0;font-size:14px;color:var(--muted)}
+.sugs{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;justify-content:center}
+.sg{height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.sg:hover{border-color:var(--accent);color:var(--ink)}
+.sg[disabled]{opacity:.4;cursor:default;border-style:dashed}
+.ask{margin:0 auto 18px;max-width:640px;width:calc(100% - 56px);display:flex;align-items:center;gap:8px;min-height:54px;border-radius:27px;background:var(--input);box-shadow:var(--sh);padding:7px 7px 7px 18px}
+.ask input{flex:1}
+.ask .send{width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.ask.off{opacity:.5}
+.ask.off .send{background:var(--card2);color:var(--muted)}
+.sumdone .theme{font:400 21px/1.42 "Source Serif 4",Georgia,serif;margin:0 0 12px}
+.sumdone li{font-family:"Source Serif 4",Georgia,serif;font-size:16px;margin:4px 0}
+
+/* switcher (not part of the design) */
+#sw{position:fixed;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;justify-content:center;background:#000;z-index:200;font:13px/1 -apple-system,system-ui,sans-serif;color:#fff}
+#sw .box{display:flex;align-items:center;gap:6px;background:#fff;color:#000;border-radius:999px;padding:4px;box-shadow:0 0 0 3px #ff3bd4}
+#sw button{height:30px;min-width:30px;border-radius:999px;display:grid;place-items:center;font-weight:700;color:#000}
+#sw button:hover{background:#eee}
+#sw .lab{padding:0 10px;font-weight:650;min-width:300px;text-align:center}
+#sw .tag{position:absolute;left:16px;color:#ff3bd4;font-weight:700;letter-spacing:.06em;font-size:11px}
+#sw .rt{position:absolute;right:16px;display:flex;gap:8px}
+#sw .rt button{color:#fff;border:1px solid #444;border-radius:999px;height:30px;padding:0 12px;display:flex}
+#sw .rt button:hover{background:#222}
+</style>
+</head>
+<body class="dark">
+<div id="app"></div>
+<div id="sw"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SVG = {
+  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12-7.5z"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>',
+  lib:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  keep:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>',
+  clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H10l-6 4z"/></svg>',
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>',
+};
+const ic = (n, s=16) => `<span class="ic" style="width:${s}px;height:${s}px">${SVG[n]}</span>`;
+
+// ---------- data ----------
+const STEPS = [
+  {lab:'Get the audio',      doing:'Getting the audio',      eta:'under 1 min', d:3},
+  {lab:'Write the Transcript', doing:'Writing the Transcript', eta:'about 2 min', d:8},
+  {lab:"Find who's speaking", doing:"Finding who's speaking", eta:'about 1 min', d:4},
+  {lab:'Write the Summary',  doing:'Writing the Summary',    eta:'about 2 min', d:8},
+];
+const LIB = [
+  {id:'ss214', show:'Slow Signals', n:214, title:"Why your attention isn't broken", len:'3:12:04', hue:[22,340], when:'Dec 7', last:'Asked 2 days ago', chats:3},
+  {id:'fn12',  show:'Field Notes', n:12, title:'Inside a seed vault', len:'1:18:40', hue:[165,195], when:'Dec 9', isNew:true, last:'Not opened yet', chats:0},
+  {id:'lt87',  show:'The Long Table', n:87, title:'The last tea masters of Uji', len:'2:21:15', hue:[95,140], when:'Dec 3', last:'Asked last week', chats:1},
+  {id:'bd298', show:'Builders', n:298, title:'Pricing is a product decision', len:'3:48:30', hue:[220,260], when:'Nov 28', last:'Asked 2 weeks ago', chats:2},
+  {id:'ss209', show:'Slow Signals', n:209, title:'The case for boring weekends', len:'2:54:12', hue:[30,8], when:'Nov 21', last:'Opened 3 weeks ago', chats:0},
+  {id:'dw18',  show:'Deep Water', n:18, title:'Mapping the Mariana Trench', len:'1:42:50', hue:[200,235], when:'Nov 14', last:'Asked last month', chats:4},
+  {id:'bd291', show:'Builders', n:291, title:'Hiring your first ten people', len:'4:05:44', hue:[250,280], when:'Nov 2', last:'Opened last month', chats:1},
+];
+const SAMPLES = [
+  {show:'The Long Table', n:88, title:'A chef on why recipes lie', len:'2:47:10', hue:[12,40], people:['Lena Park (host)','Rosa Benítez'],
+   desc:'Chef Rosa Benítez on what written recipes leave out, and why cooks trust their hands over numbers.',
+   chaps:[['0:00','Intro'],['4:12','Rosa\'s first kitchen'],['31:40','What recipes leave out'],['1:12:05','Salt, by feel'],['2:03:30','Teaching a cook']]},
+  {show:'Builders', n:301, title:'Ten years of a one-person company', len:'3:41:22', hue:[260,300], people:['Sam Okafor (host)','Ivo Marsh'],
+   desc:'Ivo Marsh has run a software company alone for ten years. What he says no to, and why.',
+   chaps:[['0:00','Intro'],['9:50','Why stay small'],['58:12','Saying no to customers'],['1:47:00','Burnout, twice'],['3:02:40','Ten more years?']]},
+  {show:'Deep Water', n:19, title:'What lives below 4,000 metres', len:'1:55:03', hue:[185,215], people:['Ines Duarte (host)','Dr. Kai Morgan'],
+   desc:'Marine biologist Kai Morgan on the strange animals of the abyss, and how we film them.',
+   chaps:[['0:00','Intro'],['6:30','The dive'],['40:15','Glass sponges'],['1:20:44','Who pays for this?']]},
+];
+const LINES = [
+  ['0:00:14','H',"Welcome back. Today's guest has been doing this for over twenty years."],
+  ['0:00:38','G',"Thanks for having me. I should say, I'm not sure I've figured any of it out."],
+  ['0:01:55','H',"Let's start at the beginning. How did you get into it?"],
+  ['0:02:03','G',"By accident, honestly. Somebody needed help one summer and I never left."],
+  ['0:04:12','G',"The first thing I learned was that nobody writes down the important part."],
+];
+
+const S = {
+  v:(new URLSearchParams(location.search).get('variant') || 'A').toUpperCase(),
+  theme:'dark', empty:false, view:'home', open:null, tab:'sum', filter:'All', side:'all',
+  add:false, url:'', err:'', toast:null, list:false, sample:0, eps:[],
+};
+const all = () => [...S.eps, ...(S.empty ? [] : LIB)];
+const working = () => S.eps.filter(e => e.p.step < 4);
+const ready = e => !e.p || e.p.step >= 4;
+const frac = e => e.p ? Math.min(1, (e.p.step + e.p.pct)/4) : 1;
+const left = e => { if (!e.p || e.p.queued) return ''; let s = STEPS[e.p.step].d*(1-e.p.pct); for (let i=e.p.step+1;i<4;i++) s+=STEPS[i].d; return `about ${Math.max(1,Math.round(s/4))} min left`; }; // demo: 1 demo-sec ≈ 15 real sec
+const stTxt = e => e.p.queued ? 'Waiting in line' : `${STEPS[e.p.step].doing} · ${Math.round(e.p.pct*100)}%`;
+const art = (e, cls='', inner='') => `<div class="art ${cls}" style="--h1:${e.hue[0]};--h2:${e.hue[1]}">${inner}</div>`;
+
+// ---------- paste ----------
+function pasteBox(ph='Paste a YouTube link'){
+  return `<form class="paste" data-form="paste"><span class="muted">${ic('play',16)}</span>
+    <input id="url" placeholder="${ph}" value="${esc(S.url)}" autocomplete="off">
+    <button class="go" ${S.url ? '' : 'disabled'}>Add</button></form>
+    ${S.err ? `<div class="err">${S.err}</div>` : ''}
+    <div class="hint"><button class="link" data-act="sample">Use a sample link</button><button class="link" data-act="bad">Try a bad link</button><span><kbd>⌘V</kbd> anywhere on Home also works</span></div>`;
+}
+function add(){
+  const u = S.url.trim();
+  if (!/youtu\.?be/.test(u)) { S.err = "That doesn't look like a YouTube link. Copy it from the address bar or the Share button."; render(); return; }
+  const smp = SAMPLES[S.sample++ % SAMPLES.length];
+  const e = {...smp, id:'new'+Date.now(), when:'Just now', fresh:true, chats:0, p:{step:0, pct:0, queued: working().length > 0}};
+  S.eps.unshift(e); S.url = ''; S.err = ''; S.add = false;
+  if (S.v === 'C') { S.view = 'hub'; S.open = e.id; S.tab = 'sum'; }
+  else toast(e.p.queued ? `Added. It's in line behind ${working().length - 1} other.` : 'Added. It shows its progress here.', e.id);
+  render();
+}
+function toast(msg, id){ S.toast = {msg, id}; clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = null; render(); }, 4500); }
+
+// ---------- A: grid ----------
+function card(e){
+  const w = !ready(e);
+  return `<button class="card" data-open="${e.id}">
+    <div class="thumb art" style="--h1:${e.hue[0]};--h2:${e.hue[1]}">
+      <span class="ts">${esc(e.show)}${e.n ? ' · #'+e.n : ''}</span>
+      ${w ? '' : `<span class="tt">${esc(e.title)}</span><span class="len">${e.len}</span>`}
+      ${w ? `<div class="veil" style="color:#fff"><div class="st">${e.p.queued ? ic('clock',14) : '<span class="spin"></span>'}<span data-st="${e.id}">${stTxt(e)}</span></div><div class="prog"><i data-pg="${e.id}" style="width:${frac(e)*100}%"></i></div></div>` : ''}
+    </div>
+    <div class="ct">${esc(e.title)}</div>
+    <div class="cm">${e.isNew || (e.fresh && ready(e)) ? '<span class="badge">New</span>' : ''}<span>${esc(e.show)} · ${e.len}</span>${w && e.p.step >= 2 ? '<span>· Chat open</span>' : ''}</div>
+  </button>`;
+}
+function viewA(){
+  const list = all(), shows = ['All', ...new Set(list.map(e => e.show))];
+  const shown = list.filter(e => S.filter === 'All' || e.show === S.filter);
+  return `<div class="a-wrap"><div class="a-top"><span class="logo">Pod_Convo</span>
+      ${list.length ? `<label class="search">${ic('search',14)}<input placeholder="Search Episodes and Transcripts"></label>` : '<span style="margin-left:auto"></span>'}
+      <button class="gbtn ghost">${ic('keep',14)} Kept</button><button class="gbtn ghost">${ic('gear',14)}</button></div>
+    <div class="a-in">
+      <section class="a-hero" ${list.length ? '' : 'style="margin-top:18vh"'}>
+        <h1>${list.length ? 'Add an Episode' : 'Paste a podcast link to start'}</h1>${pasteBox()}
+        ${list.length ? '' : `<p class="muted" style="text-align:center;font-size:13.5px;margin-top:26px">We get the audio, write the Transcript, find who's speaking, then write a Summary.<br>About 5 minutes for a 3-hour Episode. You can Chat after ~3.</p>`}
+      </section>
+      ${list.length ? `<div class="filters">${shows.map(s => `<button class="fchip ${S.filter===s?'on':''}" data-filter="${esc(s)}">${esc(s)}</button>`).join('')}
+        <span class="muted" style="margin-left:auto;font-size:12.5px">Newest first</span></div>
+      <div class="grid">${shown.map(card).join('')}</div>` : ''}
+    </div></div>`;
+}
+
+// ---------- B: library ----------
+function queuePanel(){
+  const w = working(); if (!w.length) return '';
+  return `<section class="queue"><h3><span class="spin"></span> Being made <span class="muted" style="font-weight:500">· one at a time, in order</span></h3>
+    ${w.map(e => `<div class="qrow">${art(e,'mini')}
+      <div style="min-width:0"><div class="qt">${esc(e.title)}</div><div class="qs" data-st="${e.id}">${stTxt(e)}</div></div>
+      <div><div class="dots">${STEPS.map((s,i) => `<span class="${i<e.p.step?'done':i===e.p.step&&!e.p.queued?'now':''}" ${i===e.p.step?`data-dot="${e.id}" style="--p:${e.p.pct*100}%"`:''}></span>`).join('')}</div>
+        <div class="dlab"><span>Audio</span><span>Text</span><span>Speakers</span><span>Summary</span></div></div>
+      <div style="text-align:right">${e.p.step>=2 ? `<button class="gbtn" data-open="${e.id}">Open</button>` : `<button class="link" data-cancel="${e.id}">Cancel</button>`}</div></div>`).join('')}
+  </section>`;
+}
+function viewB(){
+  const list = all(), shows = [...new Set(list.map(e => e.show))];
+  const shown = list.filter(e => S.side==='all' || (S.side==='new' && (e.isNew||e.fresh)) || e.show === S.side);
+  const hue = s => list.find(e => e.show===s).hue;
+  return `<div class="b"><aside class="side"><span class="logo">Pod_Convo</span>
+      <button class="nav ${S.side==='all'?'on':''}" data-side="all">${ic('lib',16)} All Episodes <span class="n">${list.length}</span></button>
+      <button class="nav ${S.side==='new'?'on':''}" data-side="new">${ic('clock',16)} New &amp; working <span class="n">${list.filter(e=>e.isNew||e.fresh).length}</span></button>
+      <button class="nav">${ic('keep',16)} Kept answers <span class="n">${S.empty?0:9}</span></button>
+      ${shows.length ? `<h4>Shows</h4>${shows.map(s => `<button class="nav ${S.side===s?'on':''}" data-side="${esc(s)}"><span class="dot art" style="--h1:${hue(s)[0]};--h2:${hue(s)[1]}"></span>${esc(s)}<span class="n">${list.filter(e=>e.show===s).length}</span></button>`).join('')}` : ''}
+      <h4>&nbsp;</h4><button class="nav">${ic('gear',16)} Settings</button>
+    </aside>
+    <main class="b-main"><div class="b-head"><h1>${S.side==='all'?'All Episodes':S.side==='new'?'New & working':esc(S.side)}</h1>
+      <label class="search" style="margin-left:auto">${ic('search',14)}<input placeholder="Search"></label>
+      <button class="pbtn" data-act="addpop">${ic('plus',14)} Add Episode</button></div>
+      ${S.add ? `<div class="addpop">${pasteBox('Paste a YouTube link')}</div>` : ''}
+      ${queuePanel()}
+      ${list.length ? `<table class="rows"><thead><tr><th style="width:84px"></th><th>Episode</th><th>Length</th><th>Added</th><th>Last</th></tr></thead><tbody>
+        ${shown.map(e => `<tr class="r" data-open="${e.id}"><td>${art(e,'mini')}</td>
+          <td><div class="tt">${esc(e.title)} ${(e.isNew||(e.fresh&&ready(e)))?'<span class="badge">New</span>':''}</div><div class="sub">${esc(e.show)}${e.n?' · #'+e.n:''}</div></td>
+          <td class="num">${e.len}</td><td class="num">${e.when}</td>
+          <td class="num">${ready(e) ? (e.last || 'Not opened yet') : `<span data-st="${e.id}">${stTxt(e)}</span>`}</td></tr>`).join('')}
+        </tbody></table>`
+      : `<div style="max-width:520px;margin:14vh auto;text-align:center"><h2 class="serif" style="font-weight:500;font-size:26px;margin:0 0 8px">Your library is empty</h2>
+          <p class="muted" style="margin:0 0 22px">Copy a YouTube podcast link, then press <b>⌘V</b> anywhere here.</p>${pasteBox()}</div>`}
+    </main></div>`;
+}
+
+// ---------- C: paste-first ----------
+function rrow(e){
+  return `<button class="rrow" data-open="${e.id}">${art(e,'mini')}<div style="min-width:0;text-align:left"><div class="tt">${esc(e.title)}</div>
+    <div class="sub">${!ready(e) ? `<span class="spin"></span><span data-st="${e.id}">${stTxt(e)}</span>` : `${esc(e.show)} · ${e.len}`}</div></div>
+    <span class="right">${!ready(e) ? '' : (e.isNew || e.fresh) ? '<span class="badge">New</span>' : esc(e.last||'')}</span></button>`;
+}
+function viewC(){
+  const list = all();
+  return `<div class="c"><div class="c-top"><span class="logo">Pod_Convo</span><span style="margin-left:auto"></span>
+      ${list.length ? `<button class="gbtn ghost" data-act="list">${ic('lib',14)} All Episodes</button>` : ''}<button class="gbtn ghost">${ic('keep',14)} Kept</button><button class="gbtn ghost">${ic('gear',14)}</button></div>
+    <div class="c-mid"><h1>${list.length ? 'What are we listening to?' : 'Paste a podcast. Read it, then talk to it.'}</h1>${pasteBox('Paste a YouTube podcast link')}
+      ${list.length ? `<div class="recent"><h4>Recent<button class="link" data-act="list">See all ${list.length}</button></h4>${list.slice(0,4).map(rrow).join('')}</div>`
+      : `<p class="muted" style="text-align:center;font-size:13.5px;margin-top:26px">The Episode opens straight away. Chat opens in about 3 minutes.</p>`}
+    </div>
+    ${S.list ? `<div class="drawer"><div class="in"><div style="display:flex;align-items:center;gap:10px;margin:0 0 16px"><button class="gbtn ghost" data-act="list">${ic('back',14)} Back</button>
+      <h2 style="margin:0;font-size:20px">All Episodes</h2><label class="search">${ic('search',14)}<input placeholder="Search"></label></div>
+      ${[...new Set(list.map(e=>e.show))].map(s => `<h4 class="muted" style="font-size:12px;margin:18px 0 4px">${esc(s)}</h4>${list.filter(e=>e.show===s).map(rrow).join('')}`).join('')}</div></div>` : ''}
+  </div>`;
+}
+
+// ---------- Hub (layout B), working state ----------
+function viewHub(){
+  const e = all().find(x => x.id === S.open), p = e.p || {step:4, pct:0};
+  const isNew = !!e.desc, s = p.step, trOK = s >= 2, spk = s >= 3;
+  const ppl = e.people || ['Host','Guest'];
+  const name = k => spk ? (k==='H' ? ppl[0].replace(' (host)','') : ppl[1]) : (k==='H' ? 'Speaker 1' : 'Speaker 2');
+  const steps = `<section class="steps"><h3>${s<4 ? (p.queued ? `${ic('clock',15)} Waiting in line` : '<span class="spin"></span> Making this Episode') : `${ic('check',15)} Ready`}<span class="r" data-left="${e.id}">${left(e)}</span></h3>
+      ${STEPS.map((st,i) => `<div class="step ${i<s?'done':i===s&&!p.queued?'now':'todo'}">
+        ${i<s ? `<span class="ok">${ic('check',11)}</span>` : i===s&&!p.queued ? '<span class="spin" style="width:16px;height:16px"></span>' : '<span class="wait"></span>'}
+        <span>${st.lab}${i===1?' <span class="muted" style="font-size:12.5px">→ then Chat opens</span>':''}</span><span class="eta">${i<s?'done':st.eta}</span>
+        ${i===s&&!p.queued ? `<div class="p prog"><i data-pg="${e.id}s" style="width:${p.pct*100}%"></i></div>` : ''}</div>`).join('')}
+      <div class="foot">You can close this page. Progress also shows on Home.<button class="link" data-cancel="${e.id}">Cancel</button></div></section>`;
+  const yt = isNew ? `<div class="yt"><h4>From YouTube <span style="text-transform:none;letter-spacing:0;font-weight:500">· ready now</span></h4>
+      <div class="people">${ppl.map(n => `<span class="person"><i>${n[0]}</i>${esc(n)}</span>`).join('')}</div>
+      <p>${esc(e.desc)}</p><h4>Chapters</h4>${e.chaps.map(c => `<div class="chap"><span class="tm">${ic('play',10)}${c[0]}</span>${esc(c[1])}</div>`).join('')}</div>` : '';
+  const sum = s < 4 ? steps + yt
+    : `<div class="sumdone"><p class="theme">${isNew ? esc(e.desc) : 'A sample Summary. The full Hub lives in the Hub prototype.'}</p>
+       <ul><li>Key point one, with a ▶ time link.</li><li>Key point two.</li><li>Key point three.</li></ul>
+       <p class="muted" style="font-size:13px">Full Summary (6 parts) is in <a class="link" href="hub.prototype.html?variant=B">the Hub prototype</a>.</p></div>`;
+  const tr = !trOK ? `<p class="muted" style="font-size:14px">${s===1&&!p.queued ? `<span class="spin"></span> Writing the Transcript… ${Math.round(p.pct*100)}%` : 'The Transcript comes after the audio.'}</p><div class="ghost-lines">${'<span></span>'.repeat(8)}</div>`
+    : `${!spk ? `<p class="muted" style="font-size:13px;margin:0 0 8px"><span class="spin"></span> Finding who's speaking. Names show up in a minute.</p>` : ''}
+       ${LINES.map(l => `<div class="tline"><div><div class="who">${esc(name(l[1]))}</div><div class="tm">${l[0]}</div></div><div class="tx">${esc(l[2])}</div></div>`).join('')}`;
+  const chat = !trOK
+    ? `<div class="lock"><b>${ic('chat',16)} Chat opens when the Transcript is ready</b><p data-left="${e.id}c">${p.queued ? 'This Episode is waiting in line.' : 'In about ' + Math.max(1, Math.round(((1-p.pct)*STEPS[s].d + (s<1?STEPS[1].d:0))/4)) + ' min. You can watch the video meanwhile.'}</p>
+       <div class="sugs"><button class="sg" disabled>What's the main idea?</button><button class="sg" disabled>Who is the guest?</button></div></div>`
+    : `<div class="lock" style="background:transparent"><b class="serif" style="font-weight:500;font-size:22px">Ask anything about this Episode</b>
+       <p>${s<4 ? 'The Summary is still being written. Chat already knows the whole Transcript.' : 'Answers link back to the moment in the video.'}</p>
+       <div class="sugs"><button class="sg">What's the main idea?</button><button class="sg">Who is ${esc(ppl[1])}?</button><button class="sg">Best story in it?</button></div></div>`;
+  return `<div class="hub"><div><div class="hbar"><button class="gbtn ghost" data-act="home">${ic('back',14)} ${S.v==='B'?'Library':'Home'}</button>
+      <span class="ht">${esc(e.title)}</span><span class="hs">${esc(e.show)} · ${e.len}</span>
+      <span class="wk">${s<4 ? `<span class="spin"></span><span data-st="${e.id}">${stTxt(e)}</span>` : ''}</span></div>
+      <div class="strip"><i data-pg="${e.id}" style="width:${frac(e)*100}%"></i></div></div>
+    <div class="hcols"><div class="hl">${art(e,'video',`<span class="vs">${esc(e.show)}</span><span class="vt">${esc(e.title)}</span><span class="vp">${ic('play',22)}</span>`)}
+      <div class="tabs"><button class="tab ${S.tab==='sum'?'on':''}" data-tab="sum">Summary${s<4?' <span class="spin" style="width:10px;height:10px"></span>':''}</button>
+        <button class="tab ${S.tab==='tr'?'on':''}" data-tab="tr">Transcript</button><button class="tab" disabled>Kept 0</button></div>
+      ${S.tab==='sum' ? sum : tr}</div>
+    <div class="hr"><div class="chathead">${ic('chat',15)} New Chat</div><div class="chatcol"><div class="chatin">${chat}</div></div>
+      <form class="ask ${trOK?'':'off'}" onsubmit="return false"><input ${trOK?'':'disabled'} placeholder="${trOK?'Ask about this Episode':'Chat opens soon'}"><button class="send">${ic('up',18)}</button></form></div></div>
+  </div>`;
+}
+
+// ---------- render ----------
+const NAMES = {A:'Grid · paste on top, progress on the card', B:'Library · Shows sidebar, list + Queue', C:'Paste-first · box in the middle, opens straight away'};
+function render(){
+  const f = document.activeElement && document.activeElement.id === 'url';
+  document.body.className = S.theme;
+  $('#app').innerHTML = (S.view === 'hub' ? viewHub() : S.v === 'A' ? viewA() : S.v === 'B' ? viewB() : viewC())
+    + (S.toast ? `<div class="toast">${S.toast.msg}${S.toast.id ? `<button data-open="${S.toast.id}">Open it</button>` : ''}</div>` : '');
+  if (f && $('#url')) { const i = $('#url'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  $('#sw').innerHTML = `<span class="tag">PROTOTYPE</span><div class="box"><button data-sw="-1">←</button><span class="lab">${S.v} · ${NAMES[S.v]}</span><button data-sw="1">→</button></div>
+    <div class="rt"><button data-act="empty">${S.empty?'Show library':'First run (empty)'}</button><button data-act="skip">Skip ahead</button><button data-act="theme">${S.theme==='dark'?'Light':'Dark'}</button></div>`;
+}
+function setV(v){ S.v = v; S.eps = []; S.toast = null; S.view = 'home'; S.add = false; S.list = false; const u = new URL(location); u.searchParams.set('variant', v); history.replaceState(null,'',u); render(); }
+
+document.addEventListener('input', ev => { if (ev.target.id === 'url') { S.url = ev.target.value; S.err = ''; const g = document.querySelector('.go'); if (g) g.disabled = !S.url; } });
+document.addEventListener('submit', ev => { if (ev.target.dataset.form === 'paste') { ev.preventDefault(); add(); } });
+document.addEventListener('paste', ev => {
+  if (S.view !== 'home' || document.activeElement.tagName === 'INPUT') return;
+  S.url = ev.clipboardData.getData('text'); add();
+});
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button,tr'); if (!b) return; const d = b.dataset;
+  if (d.sw) { const k = ['A','B','C']; setV(k[(k.indexOf(S.v) + +d.sw + 3) % 3]); return; }
+  if (d.open) { S.view = 'hub'; S.open = d.open; S.tab = 'sum'; S.list = false; S.toast = null; const e = all().find(x=>x.id===d.open); if (e) e.isNew = false; render(); return; }
+  if (d.filter) { S.filter = d.filter; render(); return; }
+  if (d.side) { S.side = d.side; render(); return; }
+  if (d.tab) { S.tab = d.tab; render(); return; }
+  if (d.cancel) { S.eps = S.eps.filter(e => e.id !== d.cancel); if (S.open === d.cancel) S.view = 'home'; toast('Cancelled. Nothing was kept.'); render(); return; }
+  switch (d.act) {
+    case 'sample': S.url = 'https://www.youtube.com/watch?v=' + Math.random().toString(36).slice(2,13); S.err=''; render(); $('#url').focus(); break;
+    case 'bad': S.url = 'https://open.spotify.com/episode/4xQ'; render(); add(); break;
+    case 'addpop': S.add = !S.add; render(); if (S.add) $('#url').focus(); break;
+    case 'list': S.list = !S.list; render(); break;
+    case 'home': S.view = 'home'; render(); break;
+    case 'empty': S.empty = !S.empty; S.eps = []; S.view = 'home'; render(); break;
+    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; render(); break;
+    case 'skip': { const e = working().find(x => !x.p.queued); if (e) { e.p.step++; e.p.pct = 0; if (e.p.step >= 4) next(); } render(); break; }
+  }
+});
+document.addEventListener('keydown', ev => {
+  if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (ev.key === 'ArrowRight') $('[data-sw="1"]').click();
+  if (ev.key === 'ArrowLeft') $('[data-sw="-1"]').click();
+});
+function next(){ const q = S.eps.filter(e => e.p.step < 4 && e.p.queued).pop(); if (q) q.p.queued = false; }
+setInterval(() => {
+  const e = S.eps.filter(x => x.p.step < 4 && !x.p.queued).pop(); if (!e) return;
+  e.p.pct += 0.1 / STEPS[e.p.step].d;
+  if (e.p.pct >= 1) {
+    e.p.step++; e.p.pct = 0;
+    if (e.p.step === 2) toast(`Transcript ready. You can Chat about “${e.title}”.`, S.view==='hub'&&S.open===e.id ? null : e.id);
+    if (e.p.step >= 4) { next(); toast(`“${e.title}” is ready.`, S.view==='hub'&&S.open===e.id ? null : e.id); }
+    render(); return;
+  }
+  document.querySelectorAll(`[data-st="${e.id}"]`).forEach(x => x.textContent = stTxt(e));
+  document.querySelectorAll(`[data-pg="${e.id}"]`).forEach(x => x.style.width = frac(e)*100 + '%');
+  document.querySelectorAll(`[data-pg="${e.id}s"]`).forEach(x => x.style.width = e.p.pct*100 + '%');
+  document.querySelectorAll(`[data-dot="${e.id}"]`).forEach(x => x.style.setProperty('--p', e.p.pct*100 + '%'));
+  document.querySelectorAll(`[data-left="${e.id}"]`).forEach(x => x.textContent = left(e));
+}, 100);
+render();
+</script>
+</body>
+</html>
