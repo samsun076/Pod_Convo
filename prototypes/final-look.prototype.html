@@ -136,6 +136,10 @@ body[data-v=A] .paste{max-width:none;height:48px;padding:6px 6px 6px 14px;backgr
 body[data-v=B] .paste{margin:0 auto;height:62px;border-radius:99px;padding:8px 8px 8px 24px}
 body[data-v=C] .paste{height:64px;border-radius:99px;background:var(--glass);backdrop-filter:blur(30px) saturate(1.4);box-shadow:0 0 0 1px var(--line2),var(--sh)}
 body[data-v=D] .paste{height:64px;border-radius:99px;background:var(--glass);backdrop-filter:blur(30px) saturate(1.4);box-shadow:0 0 0 1px var(--line2),var(--sh)}
+body[data-v=C] .hero,body[data-v=D] .hero{text-align:center;padding:40px 0 30px}
+body[data-v=C] .hero h1,body[data-v=D] .hero h1{margin:0 auto 22px;max-width:none}
+body[data-v=C] .paste,body[data-v=D] .paste{margin:0 auto;padding:8px 8px 8px 22px}
+body[data-v=C] .pasteerr,body[data-v=D] .pasteerr{justify-content:center;margin:12px auto 0}
 .paste input{flex:1;border:0;outline:0;background:none;font-size:15px;min-width:0}
 body[data-v=B] .paste input{font:17px var(--read)}
 body[data-v=C] .paste input{font-size:17px;font-weight:500}
@@ -209,16 +213,17 @@ body[data-v=D] .meta .t{font:700 16px/1.3 var(--disp);letter-spacing:-.015em}
 .lhead{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;padding:6px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:120px 1fr 120px 90px 90px;gap:16px}
 
 /* C home: shelves */
-.cont{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:26px;align-items:start;margin:6px 0 34px}
+.cont{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:26px;align-items:stretch;margin:6px 0 34px}
 .big{position:relative;border-radius:24px;overflow:hidden;box-shadow:var(--sh);cursor:pointer;background:#000;display:flex;flex-direction:column}
 .big img{width:100%;aspect-ratio:16/9;object-fit:cover}
 .big .ov{display:flex;flex-direction:column;padding:18px 22px 22px;color:#fff;gap:8px;background:linear-gradient(#000,#141416)}
 .big .ov small{font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
 .big .ov h2{margin:0;font:800 28px/1.08 var(--disp);letter-spacing:-.03em;max-width:560px}
-.big .ov .acts{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.big .ov .bacts{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .big .ov .pill{background:rgba(255,255,255,.16);backdrop-filter:blur(10px);color:#fff}
 .big .ov .pill.w{background:#fff;color:#000}
 .now{border-radius:24px;background:var(--glass);backdrop-filter:blur(30px);box-shadow:0 0 0 1px var(--line);padding:20px;display:flex;flex-direction:column;gap:14px}
+.now h3.next{margin-top:8px;padding-top:16px;border-top:1px solid var(--line)}
 .now h3{margin:0;font:700 13px var(--ui);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .nrow{display:grid;grid-template-columns:104px 1fr;gap:14px;align-items:center}
 .nrow .thumb{border-radius:10px}
@@ -699,8 +704,8 @@ function home(err){
   let body;
   if(isC()){
     const working = lib.filter(e=>['working','queued','failed','waitnet'].includes(e.st));
-    const rest = lib.filter(e=>!working.includes(e));
-    const shelves = [['Acquired'],['Lex Fridman'],['Dwarkesh Patel'],['All-In','Huberman Lab']];
+    const ready = lib.filter(e=>e.st==='new'||e.sub==='Not opened yet');
+    const shelves = SHOWS.map(([n])=>[n]);
     body = `<div class="amb" style="background-image:url(${TB(EP.pc.id)})"></div>
     <div class="home scroll"><div class="wrap">
       <div class="hero"><h1>What are we listening to tonight?</h1>${pasteBox(err)}</div>
@@ -708,14 +713,15 @@ function home(err){
       ${S.view==='list'?listView(lib):`
       <div class="cont">
         <div class="big"><img src="${TB(EP.pc.id)}" alt=""><div class="ov"><small>Pick up where you left off · Dwarkesh Patel</small><h2>${EP.pc.title}</h2>
-          <div class="acts"><span class="pill w">${ic('play',12)}Open Hub</span><span class="pill">3 Chats</span><span class="pill">2 Kept</span><span class="pill">${hm(EP.pc.dur)}</span></div></div></div>
+          <div class="bacts"><span class="pill w">${ic('play',12)}Open Hub</span><span class="pill">3 Chats</span><span class="pill">2 Kept</span><span class="pill">${hm(EP.pc.dur)}</span></div></div></div>
         <div class="now"><h3>In the works</h3>${working.map(e=>`<div class="nrow"><div class="thumb ${e.st}"><img src="${T(e.id)}" alt=""></div><div><b>${e.title}</b>${
           e.st==='working'?`<small>${e.step} · ${e.pct}%</small><div class="bar"><i style="width:${e.pct}%"></i></div>`:
           e.st==='queued'?`<small>${e.pos}</small>`:
           e.st==='failed'?`<small style="color:var(--red)">${e.msg}</small><button class="btn sm red" style="margin-top:6px">${ic('retry',12)}Retry</button>`:
-          `<small>${ic('wifi',12)} Waiting for internet…</small>`}</div></div>`).join('')}</div>
+          `<small>${ic('wifi',12)} Waiting for internet…</small>`}</div></div>`).join('')}
+          <h3 class="next">Ready for you</h3>${ready.map(e=>`<div class="nrow"><div class="thumb"><img src="${T(e.id)}" alt="">${e.st==='new'?'<span class="newb">New</span>':''}</div><div><b>${e.title}</b><small>${e.show} · ${hm(e.dur)} · ${e.st==='new'?'Finished while you were away':'Not opened yet'}</small></div></div>`).join('')}</div>
       </div>
-      ${shelves.map(ss=>{const items=rest.filter(e=>ss.includes(e.show));return items.length?`<div class="shelf"><h3>${ss.join(' & ')} <span>${items.length} Episodes</span></h3><div class="srow scroll">${items.map(card).join('')}</div></div>`:''}).join('')}`}
+      ${shelves.map(ss=>{const items=lib.filter(e=>ss.includes(e.show));return items.length?`<div class="shelf"><h3>${ss.join(' & ')} <span>${items.length} Episodes</span></h3><div class="srow scroll">${items.map(card).join('')}</div></div>`:''}).join('')}`}
     </div></div>`;
   } else {
     body = `<div class="home scroll"><div class="wrap">
