@@ -80,9 +80,9 @@ body[data-v=A] .hw b{font-size:15px}
 .now .tips{flex:1;justify-content:space-evenly}
 .now .tip b{font-size:15.5px}
 .now .tip small{font-size:13px}
-.ready{display:flex;gap:16px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-.ready span{display:inline-flex;align-items:center;gap:6px}
-.ready i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.allset{display:flex;gap:16px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.allset span{display:inline-flex;align-items:center;gap:6px}
+.allset i{width:7px;height:7px;border-radius:50%;background:var(--green)}
 .tip{display:grid;grid-template-columns:30px 1fr;gap:12px;align-items:start}
 .tip i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--accent)}
 .tip b{display:block;font-weight:600;font-size:14px}
@@ -241,6 +241,9 @@ body[data-v=D] .meta .t{font:700 16px/1.3 var(--disp);letter-spacing:-.015em}
 .cont{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:stretch;margin:6px 0 34px}
 .big{position:relative;border-radius:24px;overflow:hidden;box-shadow:var(--sh);cursor:pointer;background:#000;display:flex;flex-direction:column}
 .big img{width:100%;aspect-ratio:16/9;object-fit:cover}
+.big .ov{flex:1}
+.big .recap{margin-top:auto;padding-top:14px;border-top:1px solid rgba(255,255,255,.1);font-size:13px;line-height:1.5;color:rgba(255,255,255,.7);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.big .recap b{color:#fff;font-weight:600}
 .big .ov{display:flex;flex-direction:column;padding:18px 22px 22px;color:#fff;gap:8px;background:linear-gradient(#000,#141416)}
 .big .ov small{font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
 .big .ov h2{margin:0;font:800 28px/1.08 var(--disp);letter-spacing:-.03em;max-width:560px}
@@ -258,7 +261,13 @@ body[data-v=D] .meta .t{font:700 16px/1.3 var(--disp);letter-spacing:-.015em}
 .shelf{margin:0 0 30px}
 .shelf h3{display:flex;align-items:baseline;gap:10px;margin:0 0 12px;font:800 22px var(--disp);letter-spacing:-.025em}
 .shelf h3 span{font:500 13px var(--ui);color:var(--muted);letter-spacing:0}
-.srow{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 60px) / 4);gap:20px;overflow:auto;padding-bottom:6px}
+.srow{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 60px) / 4);gap:20px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;align-items:start}
+.thumb{flex:none}
+.more{display:flex;flex-direction:column;gap:9px;cursor:pointer;text-decoration:none;color:inherit}
+.more .mth{aspect-ratio:16/9;border-radius:16px;border:1.5px dashed var(--line2);display:grid;place-items:center;color:var(--muted);transition:.2s}
+.more .mth span{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--card2)}
+.more:hover .mth{border-color:var(--accent);color:var(--accent)}
+.more .t{color:var(--muted)}
 
 /* toast */
 .toast{position:absolute;right:22px;bottom:84px;z-index:20;display:flex;align-items:center;gap:12px;background:var(--pop);color:var(--ink);padding:10px 10px 10px 12px;border-radius:var(--r2);box-shadow:0 12px 40px rgba(0,0,0,.25),0 0 0 1px var(--line2);font-size:13px;max-width:420px;animation:tin .4s ease}
@@ -738,7 +747,7 @@ function home(err){
       ${S.view==='list'?listView(lib):`
       <div class="cont">
         <div class="big"><img src="${TB(EP.pc.id)}" alt=""><div class="ov"><small>Pick up where you left off · Dwarkesh Patel</small><h2>${EP.pc.title}</h2>
-          <div class="bacts"><span class="pill w">${ic('play',12)}Open Hub</span><span class="pill">3 Chats</span><span class="pill">2 Kept</span><span class="pill">${hm(EP.pc.dur)}</span></div></div></div>
+          <div class="bacts"><span class="pill w">${ic('play',12)}Open Hub</span><span class="pill">3 Chats</span><span class="pill">2 Kept</span><span class="pill">${hm(EP.pc.dur)}</span></div><div class="recap"><b>Last Chat · Why would it look boring?</b> The handover is gradual and legal. Dwarkesh pushes back twice; Paul says noticing isn\u2019t the same as being able to stop it.</div></div></div>
         <div class="now"><h3>In the works</h3>${working.map(e=>`<div class="nrow"><div class="thumb ${e.st}"><img src="${T(e.id)}" alt=""></div><div><b>${e.title}</b>${
           e.st==='working'?`<small>${e.step} · ${e.pct}%</small><div class="bar"><i style="width:${e.pct}%"></i></div>`:
           e.st==='queued'?`<small>${e.pos}</small>`:
@@ -746,7 +755,7 @@ function home(err){
           `<small>${ic('wifi',12)} Waiting for internet…</small>`}</div></div>`).join('')}
           <h3 class="next">Ready for you</h3>${ready.map(e=>`<div class="nrow"><div class="thumb"><img src="${T(e.id)}" alt="">${e.st==='new'?'<span class="newb">New</span>':''}</div><div><b>${e.title}</b><small>${e.show} · ${hm(e.dur)} · ${e.st==='new'?'Finished while you were away':'Not opened yet'}</small></div></div>`).join('')}</div>
       </div>
-      ${shelves.map(ss=>{const items=lib.filter(e=>ss.includes(e.show));return items.length?`<div class="shelf"><h3>${ss.join(' & ')} <span>${items.length} Episodes</span></h3><div class="srow scroll">${items.map(card).join('')}</div></div>`:''}).join('')}`}
+      ${shelves.map(ss=>{const items=lib.filter(e=>ss.includes(e.show));return items.length?`<div class="shelf"><h3>${ss.join(' & ')} <span>${items.length} Episodes</span></h3><div class="srow scroll">${items.map(card).join('')}<a class="more"><div class="mth"><span>${ic('plus',18)}</span></div><div class="meta"><div class="show">${ss[0]}</div><div class="t">More from ${ss[0]}</div><div class="sub">Opens the Show on YouTube ↗</div></div></a></div></div>`:''}).join('')}`}
     </div></div>`;
   } else {
     body = `<div class="home scroll"><div class="wrap">
@@ -789,7 +798,7 @@ function homeFirst(){
     ? `<div class="cont"><div class="big"><img src="${TB(e.id)}" alt=""><div class="ov"><small>Your first Episode · ${e.show}</small><h2>${e.title}</h2>
         <div class="bar"><i style="width:46%"></i></div><small style="text-transform:none;letter-spacing:0;font-weight:500;opacity:.8">Making the Transcript · 46% · about 3 min left. Chat opens when it\u2019s done.</small>
         <div class="bacts"><span class="pill w">${ic('play',12)}Open it now</span></div></div></div>
-        <div class="now"><h3>While you wait</h3>${tips}<div class="ready"><span><i></i>Models ready</span><span><i></i>Claude signed in</span><span><i></i>Episodes saved to ~/Pod_Convo</span></div></div></div>`
+        <div class="now"><h3>While you wait</h3>${tips}<div class="allset"><span><i></i>Models ready</span><span><i></i>Claude signed in</span><span><i></i>Episodes saved to ~/Pod_Convo</span></div></div></div>`
     : `<div class="four" style="margin-bottom:34px">${card({...e,st:'working',step:'Making the Transcript',pct:46,left:'about 3 min left'})}<div class="hw" style="grid-column:span 3"><b>While you wait</b>${tips}</div></div>`;
   return `<div class="app">${topbar('home')}${amb}<div class="home scroll"><div class="wrap">${heroBlock()}${body}</div></div>
     <div class="toast"><img src="${T(e.id)}" alt=""><div><b>Added.</b> <span class="muted">Your first Episode is on its way.</span></div><button class="btn sm ghost">Open it</button></div></div>`;
