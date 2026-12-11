@@ -10,6 +10,7 @@ import os
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 me = Path(sys.argv[0])
@@ -39,6 +40,36 @@ def notify(method: str, params: dict) -> None:
 
 env = {k: v for k, v in os.environ.items() if k.endswith("_API_KEY") or k == "CODEX_HOME"}
 note(started=sys.argv[1:], env=env, cwd=os.getcwd(), pid=os.getpid())
+
+def user_instructions() -> list[str]:
+    """Like the real one: the user's global `$CODEX_HOME/AGENTS.override.md` or `AGENTS.md` is always loaded (no setting
+    turns it off; `project_doc_max_bytes` covers only project docs)."""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    found = next((home / n for n in ("AGENTS.override.md", "AGENTS.md") if (home / n).is_file()), None)
+    return [str(found)] if found and found.read_text().strip() else []
+
+
+def skills() -> list[dict]:
+    """Like the real `skills/list`: the user's own skills (`$CODEX_HOME/skills`, `~/.agents/skills`), each named by its
+    SKILL.md, and switched off by a `-c skills.config=[{name=…, enabled=false}]` override; Codex's own, unless
+    `-c skills.bundled.enabled=false`."""
+    overrides = {}
+    for i, arg in enumerate(sys.argv[:-1]):
+        if arg == "-c":
+            key, _, value = sys.argv[i + 1].partition("=")
+            overrides[key] = tomllib.loads(f"v = {value}")["v"]
+    off = {entry.get("name") for entry in overrides.get("skills.config", []) if entry.get("enabled") is False}
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    found = []
+    for folder in (home / "skills", Path.home() / ".agents" / "skills"):
+        for skill in sorted(folder.rglob("SKILL.md")):
+            name = next((line.split(":", 1)[1].strip() for line in skill.read_text().splitlines()
+                         if line.startswith("name:")), skill.parent.name)
+            found.append({"name": name, "path": str(skill), "scope": "user", "enabled": name not in off})
+    if overrides.get("skills.bundled.enabled") is not False:
+        found.append({"name": "imagegen", "path": "/bundled/imagegen/SKILL.md", "scope": "system", "enabled": True})
+    return found
+
 
 threads: dict[str, dict] = {}  # thread id → its start params
 interrupted = threading.Event()
@@ -101,8 +132,10 @@ for line in sys.stdin:
     elif method in ("thread/start", "thread/resume"):
         thread = params.get("threadId") or f"t-{os.getpid()}-{len(threads) + 1}"
         threads[thread] = params
+        sources = user_instructions()
+        note(instructionSources=sources)
         say({"id": id, "result": {"thread": {"id": thread, "ephemeral": bool(params.get("ephemeral"))},
-                                  "model": "gpt-fake", "cwd": params.get("cwd"), "instructionSources": [],
+                                  "model": "gpt-fake", "cwd": params.get("cwd"), "instructionSources": sources,
                                   "approvalPolicy": params.get("approvalPolicy"),
                                   "sandbox": {"type": "readOnly", "networkAccess": False}}})
     elif method == "turn/start":
@@ -111,6 +144,9 @@ for line in sys.stdin:
         say({"id": id, "result": {"turn": {"id": turn, "items": [], "status": "inProgress", "error": None}}})
         text = "".join(part.get("text", "") for part in params["input"])
         threading.Thread(target=answer, args=(params["threadId"], turn, text), daemon=True).start()
+    elif method == "skills/list":
+        say({"id": id, "result": {"data": [{"cwd": cwd, "skills": skills(), "errors": []}
+                                           for cwd in params.get("cwds") or [os.getcwd()]]}})
     elif method == "turn/interrupt":
         interrupted.set()
         say({"id": id, "result": {}})
