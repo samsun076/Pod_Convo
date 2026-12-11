@@ -32,10 +32,11 @@ def test_the_hub_reads_the_finished_transcript_as_paragraphs_with_speaker_and_st
 
     assert transcript == {
         "done": True,
-        "speakers": [{"id": "S1", "name": None, "role": None, "confirmed": False}],
+        "speakers": [{"id": "S1", "name": None, "role": None, "confirmed": False},
+                     {"id": "S2", "name": None, "role": None, "confirmed": False}],
         "lines": [
             {"speaker": "S1", "start": 0.0, "end": 0.9, "text": "Welcome back."},
-            {"speaker": "S1", "start": 2.5, "end": 3.5, "text": "Today we talk."},
+            {"speaker": "S2", "start": 2.5, "end": 3.5, "text": "Today we talk."},
         ],
     }
 

@@ -48,6 +48,22 @@ class EngineStopped(Exception):
     """The engine was stopped on purpose (Cancel, or the server is stopping)."""
 
 
+def kill_on_stop(process: subprocess.Popen, stop: threading.Event) -> None:
+    """Kill the child process as soon as `stop` is set (in the background, until the process ends)."""
+    def watch() -> None:
+        while process.poll() is None:
+            if stop.wait(0.2):
+                process.kill()
+                return
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def failed(errors: str, returncode: int) -> EngineFailed:
+    """What a child process that broke said: the end of its error text, or its exit code."""
+    return EngineFailed(errors.strip()[-4000:] or f"exit code {returncode}")
+
+
 # progress(percent 0–100, downloading=True while the model itself is still downloading,
 #          segments=[…] the segments heard since the last call, so the Transcript can fill in as it goes)
 Progress = Callable[..., None]
@@ -103,14 +119,7 @@ class WorkerEngine:
         )
         errors: list[str] = []
         threading.Thread(target=lambda: errors.extend(process.stderr), daemon=True).start()
-
-        def watch() -> None:
-            while process.poll() is None:
-                if stop.wait(0.2):
-                    process.kill()
-                    return
-
-        threading.Thread(target=watch, daemon=True).start()
+        kill_on_stop(process, stop)
         for line in process.stdout:
             try:
                 said = json.loads(line)
@@ -128,7 +137,7 @@ class WorkerEngine:
             if stop.is_set():
                 raise EngineStopped()
             if process.returncode != 0:
-                raise EngineFailed("".join(errors).strip()[-4000:] or f"exit code {process.returncode}")
+                raise failed("".join(errors), process.returncode)
             return json.loads(out.read_text())
         finally:
             out.unlink(missing_ok=True)

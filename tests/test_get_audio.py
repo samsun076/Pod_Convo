@@ -15,11 +15,12 @@ def steps():
     return None  # the real steps
 
 
-def test_the_audio_is_downloaded_as_opus_without_re_encoding_and_kept(opened, ytdlp, episode_folder):
+def test_the_audio_is_downloaded_as_opus_without_re_encoding_and_kept(opened, ytdlp, speakers, episode_folder):
     _, client = opened
+    speakers.main.held = True  # stop at Find who is speaking: once the Transcript is done, the audio goes
     add(client, "1bR0gtecoHU")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: status(client, "1bR0gtecoHU")["step"] == "speakers")
     [args] = ytdlp.download_args
     assert args[args.index("-f") + 1] == "bestaudio[acodec=opus]/bestaudio"
     assert not {"-x", "--extract-audio", "--recode-video"} & set(args)

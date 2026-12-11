@@ -63,19 +63,26 @@ def fetch(repo: str, revision: str) -> Path:
     return Path(path)
 
 
-def decode(audio: str):
-    """The audio as 16 kHz mono float32, decoded with the app's own ffmpeg (imageio-ffmpeg)."""
+def to_16k_mono(audio, *output) -> subprocess.CompletedProcess:
+    """The app's own ffmpeg (imageio-ffmpeg) turning the audio into 16 kHz mono, written to `output`
+    (ffmpeg's own output arguments). Raises RuntimeError if ffmpeg can't read it."""
     import imageio_ffmpeg
-    import numpy as np
 
     done = subprocess.run(
-        [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-i", audio,
-         "-f", "f32le", "-ac", "1", "-ar", str(SAMPLE_RATE), "-"],
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-nostdin", "-loglevel", "error", "-y", "-i", audio,
+         "-ac", "1", "-ar", str(SAMPLE_RATE), *output],
         capture_output=True, check=False,
     )
     if done.returncode != 0:
-        raise RuntimeError(f"ffmpeg couldn't read the audio: {done.stderr.decode(errors='replace')}")
-    return np.frombuffer(done.stdout, dtype=np.float32)
+        raise RuntimeError(f"ffmpeg couldn't read the audio: {done.stderr.decode(errors='replace').strip()[-4000:]}")
+    return done
+
+
+def decode(audio: str):
+    """The audio as 16 kHz mono float32."""
+    import numpy as np
+
+    return np.frombuffer(to_16k_mono(audio, "-f", "f32le", "-").stdout, dtype=np.float32)
 
 
 def cohere(path: Path, audio) -> dict:

@@ -22,7 +22,7 @@ from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
 from pod_convo.speech import Engine
-from pod_convo.steps import SO_FAR, GetAudio, MakeTranscript
+from pod_convo.steps import SO_FAR, FindSpeakers, GetAudio, Labeller, MakeTranscript
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -68,9 +68,10 @@ def create_app(
     mac: Mac | None = None,
     steps: list[Step] | None = None,
     speech: Callable[[], tuple[Engine, Engine]] | None = None,
+    speakers_slot: Callable[[], tuple[Labeller, Labeller]] | None = None,
 ) -> FastAPI:
-    """The app. `youtube`, `mac`, `steps` and `speech` (main and fallback speech-to-text engines) are the
-    outer edges; tests pass fakes. `steps=[]` runs no line."""
+    """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines) and `speakers_slot`
+    (main and fallback speaker-label runs) are the outer edges; tests pass fakes. `steps=[]` runs no line."""
     youtube = youtube or YouTube()
     mac = mac or RealMac()
     events = EventBus()
@@ -80,9 +81,11 @@ def create_app(
         return Library(settings.episode_folder(settings_dir))
 
     if steps is None:
+        get_audio = GetAudio(youtube, updates, mac.online)
         steps = [
-            GetAudio(youtube, updates, mac.online),
-            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir))),
+            get_audio,
+            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
+            FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
         ]
     line = Line(library, steps, events, mac)
 
@@ -185,7 +188,7 @@ def create_app(
         if not found:
             raise HTTPException(404, "No such Episode")
         folder, episode = found
-        done = "transcript" in episode.get("steps_done", [])
+        done = bool(episode.get("transcript_done"))  # words + Speakers + clean-up
         made = {"speakers": [], "lines": []}
         for path in (folder / "transcript.json", folder / SO_FAR):  # the finished one, else what's heard so far
             try:
