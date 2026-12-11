@@ -1,9 +1,10 @@
-import { ArrowLeft, Bookmark, Check, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Bookmark, Check, Clock, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
 import { ChatPane } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Progress } from '@/components/Progress'
+import { SummaryView } from '@/components/SummaryView'
 import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,15 +14,18 @@ import {
   nameSpeakers,
   retryEpisode,
   thumbnailUrl,
+  type AIWait,
   type Episode,
   type YouTubeInfo,
 } from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
-import { about, day, estimate, length, STEPS, statusText } from '@/lib/format'
+import { about, day, estimate, length, resetTime, STEPS, statusText } from '@/lib/format'
 import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
-import { openHome } from '@/lib/route'
+import { openHome, openSettings } from '@/lib/route'
+import { useSignIn } from '@/lib/signin'
+import { useSummary } from '@/lib/summary'
 import { currentLine, speakerName, unnamed, useTranscript, type Speaker, type Transcript } from '@/lib/transcript'
 import { cn } from '@/lib/utils'
 
@@ -38,6 +42,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const [tab, setTab] = useState<Tab>('Summary')
   const player = usePlayer(id)
   const [transcript, reloadTranscript] = useTranscript(episode)
+  const summary = useSummary(episode)
   const [editing, setEditing] = useState(false)
   const divider = useDivider()
   const kept = useKept(id)
@@ -176,7 +181,12 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                 )}
               </div>
               <div role="tabpanel" aria-label={tab} className="min-h-0 flex-1 overflow-auto px-pane-x pt-pane-top pb-pane-bottom">
-                {tab === 'Summary' && <SummaryTab episode={episode} youtube={youtube} player={player} onChange={setEpisode} />}
+                {tab === 'Summary' &&
+                  (summary ? (
+                    <SummaryView summary={summary} player={player} />
+                  ) : (
+                    <SummaryTab episode={episode} youtube={youtube} player={player} onChange={setEpisode} />
+                  ))}
                 {tab === 'Transcript' && (
                   <TranscriptTab
                     episode={episode}
@@ -186,7 +196,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                       <NamesBar
                         transcript={transcript}
                         onConfirm={async () => {
-                          const saved = await nameSpeakers(id, {})
+                          const seen = Object.fromEntries(transcript.speakers.map((s) => [s.id, s.name]))
+                          const saved = await nameSpeakers(id, {}, seen)
                           if (saved) reloadTranscript()
                           return !!saved
                         }}
@@ -221,7 +232,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   )
 }
 
-/** While there is no Summary yet: the steps (with Cancel) or what broke, then the free YouTube info. */
+/** While there is no Summary yet: the steps (with Cancel), what broke, or what it waits for; then the free YouTube
+ * info (its chapters show only until the Summary exists). */
 function SummaryTab({
   episode,
   youtube,
@@ -236,7 +248,8 @@ function SummaryTab({
   return (
     <div className="flex flex-col gap-section-gap">
       {episode.status === 'failed' && episode.error && <ErrorBox episode={episode} onChange={onChange} />}
-      {episode.status !== 'ready' && <Steps episode={episode} />}
+      {episode.status === 'waiting_ai' && episode.waiting_for_ai && <WaitingBox wait={episode.waiting_for_ai} />}
+      {!['ready', 'waiting_ai'].includes(episode.status) && <Steps episode={episode} />}
       {episode.can_cancel && episode.status !== 'ready' && (
         <div className="flex items-center gap-note-gap">
           <Button
@@ -298,6 +311,56 @@ function ErrorBox({ episode, onChange }: { episode: Episode; onChange: (episode:
         Retry
       </Button>
       <ErrorDetails details={error.details} />
+    </section>
+  )
+}
+
+/** The Speaker names and the Summary wait for an AI (spec §4 No AI yet, §12). They carry on by themselves: the server
+ * looks now and then, and each sign-in check here that finds Claude signed in wakes it at once. */
+function WaitingBox({ wait }: { wait: AIWait }) {
+  const signIn = useSignIn(wait.reason === 'signed_out')
+  if (wait.reason === 'usage_limit') {
+    const when = wait.resets_at
+      ? `Claude's limit resets at ${resetTime(wait.resets_at)}. Your Summary will continue then.`
+      : 'Claude hit its usage limit. Your Summary will continue once it resets.'
+    return (
+      <section role="status" aria-label={when} className="rounded-xl bg-soft p-error-pad shadow-wait">
+        <h2 className="flex items-center gap-note-gap font-display text-error-title">
+          <Clock aria-hidden className="size-icon shrink-0 text-primary" />
+          {when}
+        </h2>
+      </section>
+    )
+  }
+  const signedOut = wait.reason === 'signed_out'
+  const title = signedOut ? 'Your Summary is waiting for Claude.' : 'Your Summary is waiting for an AI.'
+  return (
+    <section role="status" aria-label={title} className="rounded-xl bg-soft p-error-pad shadow-wait">
+      <h2 className="flex items-center gap-note-gap font-display text-error-title">
+        <Sparkles aria-hidden className="size-icon shrink-0 text-primary" />
+        {title}
+      </h2>
+      <p className="mt-meta-gap mb-error-gap text-muted-foreground">
+        {signedOut
+          ? 'Claude is signed out. Sign in and the Summary and Speaker names carry on by themselves.'
+          : 'Set up an AI to get your Summary. It carries on by itself.'}
+      </p>
+      <div className="flex items-center gap-note-gap">
+        {signedOut && (
+          <Button size="sm" onClick={signIn.signIn} className="h-small-button-height px-small-button-x">
+            Sign in
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={signedOut ? 'ghost' : 'default'}
+          onClick={openSettings}
+          className="h-small-button-height px-small-button-x"
+        >
+          Open Settings
+        </Button>
+      </div>
+      {wait.details && <ErrorDetails details={wait.details} />}
     </section>
   )
 }
@@ -479,7 +542,8 @@ function SpeakerEditor({ id, speakers, onDone }: { id: string; speakers: Speaker
         event.preventDefault()
         setSaving(true)
         const changed = Object.fromEntries(Object.entries(names).filter(([speaker, name]) => name !== opened[speaker]))
-        const saved = await nameSpeakers(id, changed)
+        const seen = Object.fromEntries(Object.entries(opened).map(([speaker, name]) => [speaker, name || null]))
+        const saved = await nameSpeakers(id, changed, seen)
         setSaving(false)
         setFailed(!saved)
         if (saved) onDone()

@@ -5,6 +5,7 @@ resumes from its last finished step. Later steps plug in as more `Step`s.
 """
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +26,16 @@ class Cancelled(Exception):
 
 class Offline(Exception):
     """The step needs the internet and there is none. The line waits, then runs the step again."""
+
+
+class WaitForAI(Exception):
+    """An AI step can't run yet: no AI, signed out, or at its usage limit. The Episode waits (the line moves on) and
+    carries on by itself once its step says it can (`Step.ready_again`)."""
+
+    def __init__(self, reason: str, details: str = "", resets_at: float | None = None) -> None:
+        super().__init__(reason)
+        # reason: "no_ai" · "signed_out" · "usage_limit"; resets_at: when a usage limit lifts (Unix time), if known
+        self.wait = {"reason": reason, "details": details, "resets_at": resets_at, "since": time.time()}
 
 
 class StepFailed(Exception):
@@ -59,6 +70,10 @@ class Step:
 
     def after_done(self, job: Job) -> None:
         """Runs once the step is saved as done, so a quit or crash before that save loses nothing it needs."""
+
+    def ready_again(self, wait: dict) -> bool:
+        """After WaitForAI (its `wait`): can the step run again now? Asked now and then while the Episode waits."""
+        return True
 
 
 class Mac(Protocol):
@@ -147,6 +162,7 @@ class Line:
 
     def _loop(self) -> None:
         while not self._stopping.is_set():
+            self._unwait()
             picked = self._next()
             if not picked:
                 self._wake.wait(RESCAN_SECONDS)
@@ -164,7 +180,7 @@ class Line:
         with self._lock:
             waiting = [
                 (folder, episode) for folder, episode in self._library().episodes()
-                if episode["status"] != "failed"
+                if episode["status"] not in ("failed", "waiting_ai")
                 and episode["id"] not in self._cancelling
                 and any(step.id not in episode.get("steps_done", []) for step in self._steps)
             ]
@@ -195,7 +211,7 @@ class Line:
             job = Job(folder, episode, progress, cancelled)
             while True:
                 if not self._change(folder, episode, cancelled, status="working", step=step.id, progress=0, note=None,
-                                    error=None):
+                                    error=None, waiting_for_ai=None):
                     return
                 try:
                     with self._mac.keep_awake():
@@ -206,6 +222,10 @@ class Line:
                 except Offline:
                     if not self._wait_for_internet(folder, episode, cancelled):
                         return
+                except WaitForAI as waiting:
+                    self._change(folder, episode, cancelled, status="waiting_ai", progress=None, note=None,
+                                 waiting_for_ai=waiting.wait)
+                    return
                 except StepFailed as failed:
                     self._change(folder, episode, cancelled, status="failed", progress=None, note=None,
                                  error=failed.error)
@@ -217,6 +237,20 @@ class Line:
             if not self._change(folder, episode, cancelled):
                 return
         self._change(folder, episode, cancelled, status="ready", step=None, progress=None, note=None)
+
+    def _unwait(self) -> None:
+        """Every Episode waiting for an AI whose step can run again goes back in line, in its old place."""
+        for _, episode in self._library().episodes():
+            if episode["status"] != "waiting_ai":
+                continue
+            step = next((step for step in self._steps if step.id == episode.get("step")), None)
+            if step and not step.ready_again(episode.get("waiting_for_ai") or {}):
+                continue
+            with self._lock:
+                found = self._library().find(episode["id"])
+                if found and found[1]["status"] == "waiting_ai":
+                    found[1].update(status="in_line", waiting_for_ai=None)
+                    self._save(*found)
 
     def _wait_for_internet(self, folder: Path, episode: dict, cancelled: threading.Event) -> bool:
         if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=None):

@@ -259,7 +259,8 @@ def speakers() -> FakeSpeakers:
 
 class FakeClaude:
     """Stands in for the user's own `claude` (see fake_claude.py): a real program the app runs, replaying a
-    recorded answer. `set(answer=…, error=…, hold=True)` before asking; `runs()` is what each run saw."""
+    recorded answer. `set(answer=…, error=…, hold=True)` before asking (`answers=[…]`: one per run, the last one
+    again after that; a dict in it is that run's scenario); `runs()` is what each run saw."""
 
     def __init__(self, folder: Path) -> None:
         folder.mkdir()

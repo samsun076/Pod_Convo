@@ -1,7 +1,7 @@
 """What the Hub reads: the Episode's YouTube info and its Transcript (also while it is being made)."""
 
 import pytest
-from test_line import add, status, wait_for
+from test_line import add, settled, status, wait_for
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_the_hub_gets_the_free_youtube_info(opened):
 def test_the_hub_reads_the_finished_transcript_as_paragraphs_with_speaker_and_start(opened):
     _, client = opened
     add(client, "1bR0gtecoHU")
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
 
     transcript = client.get("/api/episodes/1bR0gtecoHU/transcript").json()
 

@@ -38,12 +38,14 @@ def card(episode: dict) -> dict:
         "title": episode["title"],
         "show": episode["show"],
         "duration": episode["duration"],
-        "status": episode["status"],  # in_line · working · waiting (for internet) · failed · ready
+        "status": episode["status"],  # in_line · working · waiting (for internet) · waiting_ai · failed · ready
         "step": episode.get("step"),  # the step it is on (or failed at): audio, …
         "progress": episode.get("progress"),  # 0–100 while working, else null
         "note": episode.get("note"),  # while working, words to show instead of the step's own (a model download)
         "steps_done": episode.get("steps_done", []),
         "error": episode.get("error"),  # {message, advice, details} when failed
+        # when waiting_ai: {reason: no_ai · signed_out · usage_limit, details, resets_at, since}
+        "waiting_for_ai": episode.get("waiting_for_ai"),
         "can_cancel": not episode.get("transcript_done", False),
         "warning": None if episode.get("english", True) else NOT_ENGLISH,
     }

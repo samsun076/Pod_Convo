@@ -25,6 +25,7 @@ export const STEPS = [
 const STATUS: Record<string, string> = {
   in_line: 'In line',
   waiting: 'Waiting for internet…',
+  waiting_ai: 'Summary waiting for an AI',
   failed: "Didn't finish",
   ready: 'Ready',
 }
@@ -64,4 +65,14 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function day(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number)
   return `${MONTHS[m - 1]} ${d}, ${y}`
+}
+
+/** When a usage limit lifts (Unix seconds): "4 pm", "4:30 pm", or "4 pm on Friday" if not today. */
+export function resetTime(seconds: number, now = new Date()): string {
+  const when = new Date(seconds * 1000)
+  const hour = when.getHours() % 12 || 12
+  const minutes = when.getMinutes() ? `:${String(when.getMinutes()).padStart(2, '0')}` : ''
+  const time = `${hour}${minutes} ${when.getHours() < 12 ? 'am' : 'pm'}`
+  if (when.toDateString() === now.toDateString()) return time
+  return `${time} on ${when.toLocaleDateString('en-US', { weekday: 'long' })}`
 }

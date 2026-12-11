@@ -29,6 +29,7 @@ def test_pasting_a_video_link_makes_the_episode_folder(opened, episode_folder):
         "error": None,
         "can_cancel": True,
         "warning": None,
+        "waiting_for_ai": None,
     }
 
 

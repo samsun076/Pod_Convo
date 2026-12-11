@@ -45,6 +45,11 @@ env = {k: v for k, v in os.environ.items() if k.endswith("_API_KEY") or k.starts
 note(started=args, env=env, cwd=os.getcwd(), prompt=Path(prompt_file).read_text() if prompt_file else None)
 session = args[args.index("--resume") + 1] if "--resume" in args else scenario.get("session", "s-1")
 answer = scenario.get("answer", "Bees.")
+if scenario.get("answers"):  # one answer per run, in order (the last one again after that); a dict is a scenario
+    runs = sum(1 for line in Path(f"{me}.log").read_text().splitlines() if '"started"' in line)
+    answer = scenario["answers"][min(runs, len(scenario["answers"])) - 1]
+    if isinstance(answer, dict):
+        scenario, answer = scenario | answer, answer.get("answer", "Bees.")
 
 if "--resume" in args and scenario.get("resume_fails"):  # the session is gone: the real one says so and exits
     sys.stderr.write(f"No conversation found with session ID: {session}\n")

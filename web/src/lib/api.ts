@@ -7,18 +7,23 @@ export type Episode = {
   title: string
   show: string
   duration: number
-  /** in_line · working · waiting (for internet) · failed · ready */
+  /** in_line · working · waiting (for internet) · waiting_ai · failed · ready */
   status: string
-  /** The step it is on, or failed at: audio · transcript · speakers · summary */
+  /** The step it is on, or failed at (or waits at): audio · transcript · speakers · names · summary */
   step: string | null
   progress: number | null
   /** While working: words to show instead of the step's own, e.g. "Downloading the speech model". */
   note: string | null
   steps_done: string[]
   error: EpisodeError | null
+  /** While `waiting_ai`: why the Speaker names or the Summary wait. It carries on by itself. */
+  waiting_for_ai: AIWait | null
   can_cancel: boolean
   warning: string | null
 }
+
+/** No AI set up, signed out, or at its usage limit (`resets_at`: Unix seconds, if known). */
+export type AIWait = { reason: 'no_ai' | 'signed_out' | 'usage_limit'; details: string; resets_at: number | null; since: number }
 
 /** Something wrong with the whole app, shown as a banner on every page. */
 export type Problem = { id: string; message: string; advice: string; details: string }
@@ -198,16 +203,42 @@ export async function letGoKept(id: string, kept: string): Promise<boolean> {
   return !!response?.ok
 }
 
-/** Name the Speakers (Looks right sends no names; a saved Edit sends them all). The same name twice merges them.
- * Every name is then confirmed. Null if it didn't work. */
+/** Name the Speakers (Looks right sends no names; a saved Edit sends only the ones the user changed). The same name
+ * twice merges them. `seen`: the names the user was looking at (null: "Speaker N"); only those still the same, and
+ * the changed ones, are confirmed, so a guess that landed meanwhile isn't. Null if it didn't work. */
 export async function nameSpeakers(
   id: string,
   names: Record<string, string>,
+  seen: Record<string, string | null>,
 ): Promise<{ id: string; name: string | null; role: string | null; confirmed: boolean }[] | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/speakers`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ names }),
+    body: JSON.stringify({ names, seen }),
   }).catch(() => null)
   return response?.ok ? (await response.json()).speakers : null
+}
+
+/** A ▶ link in the Summary: the Transcript line's start, its Speaker (id, and name as it is now) and a short quote. */
+export type SummaryLink = { text: string; time: number; speaker_id: string; speaker: string; quote: string }
+
+/** An Episode's Summary (see docs/api.md, Summary): the 6 parts. */
+export type Summary = {
+  written: string
+  /** Which AI wrote it: "claude" */
+  ai: string
+  theme: string
+  key_points: SummaryLink[]
+  topics: { start: number; end: number; title: string; gist: string | null }[]
+  /** Empty: no guest, so the part is hidden. */
+  guests: { speaker_id: string | null; name: string; bio: string }[]
+  /** The guest's own work first. A `url` only if it is in the YouTube description; `time` if it was said. */
+  mentioned: { name: string; kind: string | null; note: string | null; url: string | null; time: number | null; own_work: boolean }[]
+  quotes: { text: string; time: number; speaker_id: string; speaker: string }[]
+}
+
+/** The Episode's Summary, or null while there is none. */
+export async function getSummary(id: string): Promise<Summary | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/summary`).catch(() => null)
+  return response?.ok ? ((await response.json()).summary ?? null) : null
 }

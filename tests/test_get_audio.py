@@ -3,7 +3,7 @@
 import httpx
 import pytest
 from conftest import TOKEN, video
-from test_line import add, episode_json, status, wait_for
+from test_line import add, episode_json, settled, status, wait_for
 
 from pod_convo.server import COOKIE
 
@@ -51,14 +51,17 @@ def test_a_failed_download_updates_yt_dlp_and_retries_once_silently(opened, ytdl
     ytdlp.downloads["1bR0gtecoHU"] = [BOT, None]
     add(client, "1bR0gtecoHU")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
     assert ytdlp.downloaded == ["1bR0gtecoHU", "1bR0gtecoHU"]
     assert ytdlp.updates == 2  # once at start, once after the failure
     assert client.get("/api/problems").json() == {"problems": []}
 
 
-def test_failing_twice_turns_the_card_red_the_line_moves_on_and_retry_goes_to_the_end(opened, ytdlp):
+def test_failing_twice_turns_the_card_red_the_line_moves_on_and_retry_goes_to_the_end(opened, ytdlp, claude):
+    from test_summary import EVERY_JOB
+
     _, client = opened
+    claude.set(answer=EVERY_JOB)
     for id in ("secondvideo", "thirdvideo1"):
         ytdlp.answers[id] = video(id)
     ytdlp.downloads["1bR0gtecoHU"] = [BOT, BOT, None]
@@ -67,7 +70,7 @@ def test_failing_twice_turns_the_card_red_the_line_moves_on_and_retry_goes_to_th
     add(client, "secondvideo")
     add(client, "thirdvideo1")
 
-    wait_for(lambda: status(client, "secondvideo")["status"] == "ready")
+    wait_for(lambda: settled(client, "secondvideo"))
     failed = status(client, "1bR0gtecoHU")
     assert (failed["status"], failed["step"]) == ("failed", "audio")
     assert failed["error"]["message"] == "YouTube blocked the download."
@@ -80,7 +83,7 @@ def test_failing_twice_turns_the_card_red_the_line_moves_on_and_retry_goes_to_th
     assert status(client, "1bR0gtecoHU")["status"] == "in_line"  # behind the third one now
 
     client.post("/api/episodes/thirdvideo1/cancel")
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
     assert client.post("/api/episodes/1bR0gtecoHU/retry").status_code == 409  # nothing to retry
 
 
@@ -91,7 +94,7 @@ def test_no_internet_waits_then_carries_on_by_itself(opened, mac):
     wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "waiting")
 
     mac.internet = True
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
 
 
 def test_yt_dlp_updates_at_start_at_most_once_a_day(start_server, ytdlp):

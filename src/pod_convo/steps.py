@@ -1,13 +1,15 @@
-"""The steps of the line. A later ticket adds Write the Summary (after GuessNames)."""
+"""The steps of the line: Get the audio, Make the Transcript, Find who is speaking, then the AI steps (guess Speaker
+names, Write the Summary)."""
 
 import json
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from pod_convo import claude, names
-from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed
+from pod_convo import claude, names, summary
+from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed, WaitForAI
 from pod_convo.speakers import HelperDownloadFailed
 from pod_convo.speech import Engine, EngineFailed, EngineStopped
 from pod_convo.transcript import build, markdown
@@ -190,31 +192,81 @@ def _write(path: Path, text: str) -> None:
     temp.replace(path)
 
 
+AI_CHECK_SECONDS = 60  # while an Episode waits for sign-in, ask `claude` at most this often
+LIMIT_WAIT_SECONDS = 30 * 60  # a usage limit that didn't say when it lifts: try again after this long
+
+
+class AI:
+    """The Default AI for the AI steps (Speaker names, the Summary): today the user's own `claude` login, one-shot,
+    in the same clean room as a Chat. No AI, signed out or a usage limit raise WaitForAI: the Episode waits and
+    carries on by itself."""
+
+    def __init__(self, cli: Callable[[], str | None], room: Path) -> None:
+        self._cli, self._room = cli, room
+        self._checked: tuple[float, bool] | None = None  # (when, signed in?)
+
+    def ask(self, instructions: str, text: str, job: Job, seconds: float) -> claude.Reply:
+        """One question. Raises WaitForAI, Cancelled or claude.HelperFailed."""
+        cli = self._cli()
+        if not cli:
+            raise WaitForAI("no_ai", "claude isn't installed")
+        reply = claude.ask_once(cli, self._room, instructions, text, job.cancelled, seconds)
+        job.stop_if_cancelled()
+        if reply.problem == "signed_out":
+            self._checked = None
+            raise WaitForAI("signed_out", reply.error or "")
+        if reply.problem == "usage_limit":
+            raise WaitForAI("usage_limit", reply.error or "", reply.resets_at)
+        return reply
+
+    def ready_again(self, wait: dict) -> bool:
+        if wait.get("reason") == "usage_limit":
+            return time.time() >= (wait.get("resets_at") or (wait.get("since") or 0) + LIMIT_WAIT_SECONDS)
+        cli = self._cli()
+        if not cli:
+            return False
+        if wait.get("reason") != "signed_out":
+            return True
+        if self._checked and time.monotonic() - self._checked[0] < AI_CHECK_SECONDS:
+            return self._checked[1]
+        try:
+            signed_in = claude.signed_in(cli, self._room)
+        except claude.HelperFailed:
+            signed_in = False
+        self._checked = (time.monotonic(), signed_in)
+        return signed_in
+
+    def signed_in(self) -> None:
+        """The user's `claude` was just seen signed in (the web app checked): waiting Episodes needn't ask again."""
+        self._checked = (time.monotonic(), True)
+
+
 NAMES_SECONDS = 3 * 60  # longest the names job may take; after that, names stay "Speaker N"
 
 
 class GuessNames(Step):
-    """6.5 Speaker names, behind the scenes between Find who is speaking and the Summary: one AI job (the user's
-    `claude`, same clean room as a Chat) guesses each Speaker's name and role. It never fails the Episode: with no AI,
-    or a reply it can't read, names stay "Speaker 1", "Speaker 2"… and the user can still name them with Edit.
-    `changed(id)` runs when it named someone."""
+    """6.5 Speaker names, behind the scenes between Find who is speaking and the Summary: one AI job guesses each
+    Speaker's name and role. With no AI (or signed out, or at a usage limit) it waits, and the Summary behind it,
+    then carries on by itself; meanwhile names stay "Speaker 1", "Speaker 2"… and the user can still name them with
+    Edit. It never fails the Episode: with a reply it can't read, names just stay. `changed(id)` runs when it named
+    someone."""
 
     id = "names"
 
-    def __init__(self, cli: Callable[[], str | None], room: Path, changed: Callable[[str], None]) -> None:
-        self._cli, self._room, self._changed = cli, room, changed
+    def __init__(self, ai: AI, changed: Callable[[str], None]) -> None:
+        self._ai, self._changed = ai, changed
+
+    def ready_again(self, wait: dict) -> bool:
+        return self._ai.ready_again(wait)
 
     def run(self, job: Job) -> None:
         transcript = json.loads((job.folder / "transcript.json").read_text())
-        cli = self._cli()
-        if not cli or _named_by_user(transcript):
+        if _named_by_user(transcript):
             return
         try:
-            reply = claude.ask_once(cli, self._room, names.INSTRUCTIONS, names.question(job.episode, transcript),
-                                    job.cancelled, NAMES_SECONDS)
+            reply = self._ai.ask(names.INSTRUCTIONS, names.question(job.episode, transcript), job, NAMES_SECONDS)
         except claude.HelperFailed:
             return
-        job.stop_if_cancelled()
         guess = {} if reply.error or reply.stopped else names.guessed(reply.text, transcript)
         if not any(found["name"] for found in guess.values()):
             return
@@ -232,3 +284,51 @@ class GuessNames(Step):
 
 def _named_by_user(transcript: dict) -> bool:
     return any(speaker.get("confirmed") for speaker in transcript["speakers"])
+
+
+SUMMARY_SECONDS = 10 * 60  # longest one try at the Summary may take
+DIDNT_COME_OUT = "The Summary didn't come out right."
+PRESS_RETRY = "Press Retry to write it again."
+
+
+class WriteSummary(Step):
+    """6.6 Write the Summary: one AI job, after the names. The reply is checked (see summary.checked); bad output is
+    tried once more without a word, then the Episode shows "The Summary didn't come out right." with Retry. With no
+    AI it waits, like the names. Saved as summary.json + summary.md."""
+
+    id = "summary"
+
+    def __init__(self, ai: AI, settings_dir: Path) -> None:
+        self._ai, self._settings_dir = ai, settings_dir
+
+    def ready_again(self, wait: dict) -> bool:
+        return self._ai.ready_again(wait)
+
+    def run(self, job: Job) -> None:
+        transcript = json.loads((job.folder / "transcript.json").read_text())
+        raw = json.loads((job.folder / "raw" / "speech-to-text.json").read_text())
+        instructions = summary.instructions(self._settings_dir)
+        asked = summary.question(job.episode, transcript)
+        started = time.monotonic()
+        problems = []
+        for _ in range(2):  # one silent retry
+            try:
+                reply = self._ai.ask(instructions, asked, job, SUMMARY_SECONDS)
+            except claude.HelperFailed as failed:
+                problems.append(f"claude stopped: {failed}")
+                continue
+            if reply.error or reply.stopped:
+                problems.append(reply.error or f"No answer after {SUMMARY_SECONDS // 60} min.")
+                continue
+            try:
+                made = summary.checked(reply.text, transcript, raw, job.episode.get("description") or "")
+            except summary.BadOutput as bad:
+                problems.append(f"{bad}\n\n{reply.text}")
+                continue
+            made = {"written": datetime.now(UTC).isoformat(timespec="seconds"), "ai": "claude"} | made
+            now = json.loads((job.folder / "transcript.json").read_text())  # names may have changed meanwhile
+            summary.save(job.folder, made, now, job.episode)
+            job.episode.setdefault("models", {})["summary"] = "claude"
+            job.episode.setdefault("timings", {})["summary"] = round(time.monotonic() - started, 1)
+            return
+        raise StepFailed(DIDNT_COME_OUT, PRESS_RETRY, "\n\n---\n\n".join(problems))

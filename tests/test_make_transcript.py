@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from test_line import add, episode_json, status, wait_for
+from test_line import add, episode_json, settled, status, wait_for
 
 from pod_convo import speech as speech_slot
 
@@ -71,7 +71,7 @@ def test_the_fallback_is_not_touched_when_the_main_engine_works(opened, speech):
     _, client = opened
     add(client, "1bR0gtecoHU")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
     assert speech.fallback.heard == []
 
 

@@ -41,7 +41,7 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `chat` | `{ "episode": "<video id>", "chat": <Chat> }` | A Chat changed: a question was asked, or an answer was saved. |
 | `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words (without its closing list of moments). |
 | `kept` | `{ "episode": "<video id>", "kept": [ <Kept answer>, … ] }` | An answer was kept or let go, or Speaker names changed. The full list, newest first. |
-| `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript again: a merge changes its lines too. Each Chat of the Episode also comes again as a `chat` event. |
+| `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript (a merge changes its lines too) and the Summary again. Each Chat of the Episode also comes again as a `chat` event. |
 
 Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
 
@@ -68,18 +68,20 @@ An **Episode card**:
   "note": null,
   "steps_done": [],
   "error": null,
+  "waiting_for_ai": null,
   "can_cancel": true,
   "warning": null
 }
 ```
 
 - `duration` is in seconds.
-- `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet; carries on by itself) · `failed` · `ready` (every step there is so far is done).
-- `step`: the step it is on, or failed at: `audio` (Get the audio), then later `transcript`, `speakers`, `names` (guessing Speaker names, behind the scenes), `summary`. `null` before the first step.
+- `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet; carries on by itself) · `waiting_ai` (Speaker names or the Summary wait for an AI; carries on by itself) · `failed` · `ready` (every step is done).
+- `step`: the step it is on, failed at or waits at: `audio` (Get the audio), then `transcript`, `speakers`, `names` (guessing Speaker names, behind the scenes), `summary`. `null` before the first step.
 - `progress`: 0–100 while `working`, else `null`.
 - `note`: while `working`, words to show instead of the step's own, else `null`. Today only `"Downloading the speech model"` (first use of a speech-to-text model; `progress` is then the download's %).
 - `steps_done`: the steps finished so far, in order. Saved in `episode.json`, so after a restart the Episode resumes from the next one.
 - `error`: when `failed`, `{ "message": "YouTube blocked the download.", "advice": "Wait a bit, then Retry.", "details": "<raw yt-dlp text>" }`, else `null`.
+- `waiting_for_ai`: when `waiting_ai`, `{ "reason": "no_ai" | "signed_out" | "usage_limit", "details": "<the CLI's own words>", "resets_at": <Unix seconds> | null, "since": <Unix seconds> }`, else `null`. `no_ai`: no `claude` installed. `resets_at`: when a usage limit lifts, if the CLI said.
 - `can_cancel`: `true` until the Transcript is done.
 - `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
 
@@ -101,7 +103,28 @@ Find who is speaking (`speakers`) runs the speaker-label helper (Nemotron 3 offl
 
 It writes `raw/speaker-labels.json` (the helper's output: `{model, speakers, turns: [{start, end, speaker}], fallback_reason?}`), rewrites `transcript.json` (now with every Speaker in `speakers`) and `transcript.md`, and adds `"speaker_labels": "<model>"` to `models` and `"speakers"` to `timings` in `episode.json`. The Transcript is then **done**: `episode.json` gets `"transcript_done": true` (so `can_cancel` turns `false`). Only once that is saved is the audio file deleted (its `audio` key goes too). Any step that needs the audio and finds it gone (after a quit at the wrong moment, or deleted by hand) downloads it again first.
 
-Guess Speaker names (`names`, spec §6.5) runs right after, behind the scenes: one AI job with the user's own `claude`, run exactly like a Chat's helper (same flags, clean room, no API keys; see Chat) but for one question only, then closed. It is given the YouTube title, channel and description plus the first 10 min of the Transcript (`[hh:mm:ss] S1: <text>` per line) and answers JSON: `{"speakers": [{"id": "S1", "name": "…" | null, "role": "host" | "guest" | null}]}`. A Speaker it isn't sure of gets `null` and stays "Speaker N". The AI never merges Speakers: if it gives two the same name, only the first gets it and the other stays "Speaker N" until the user decides. It sets `name` and `role` in `transcript.json` (still `confirmed: false`), rewrites `transcript.md`, adds `"speaker_names": "claude"` to `models` and sends a `speakers` event. It **never fails the Episode**: with no `claude`, signed out, a reply it can't read, or after 3 min, names just stay "Speaker 1", "Speaker 2"… If the user already named the Speakers, it does nothing.
+Guess Speaker names (`names`, spec §6.5) runs right after, behind the scenes: one AI job with the user's own `claude`, run exactly like a Chat's helper (same flags, clean room, no API keys; see Chat) but for one question only, then closed. It is given the YouTube title, channel and description plus the first 10 min of the Transcript (`[hh:mm:ss] S1: <text>` per line) and answers JSON: `{"speakers": [{"id": "S1", "name": "…" | null, "role": "host" | "guest" | null}]}`. A Speaker it isn't sure of gets `null` and stays "Speaker N". The AI never merges Speakers: if it gives two the same name, only the first gets it and the other stays "Speaker N" until the user decides. It sets `name` and `role` in `transcript.json` (still `confirmed: false`), rewrites `transcript.md`, adds `"speaker_names": "claude"` to `models` and sends a `speakers` event. It **never fails the Episode**: with a reply it can't read, or after 3 min, names just stay "Speaker 1", "Speaker 2"… If the user already named the Speakers, it does nothing.
+
+**Waiting for an AI** (spec §4 No AI yet): with no `claude`, signed out, or at its usage limit, Guess Speaker names (and so the Summary behind it) or Write the Summary **waits**: the Episode gets `status: "waiting_ai"` with `waiting_for_ai`, and the line moves on to the next Episode (the Transcript is already done, so Chat works). Meanwhile names stay "Speaker N" and the user can still name them with Edit. It carries on by itself: the line looks again every 30 s at most (asking `claude` whether it is signed in at most once a minute; a usage limit only once `resets_at` has passed, or 30 min if it didn't say), and at once whenever `GET /api/claude/sign-in` finds `claude` signed in (the web app checks on window focus and after **Sign in**). The Episode then goes back in line in its old place.
+
+Write the Summary (`summary`, spec §6.6) runs after the names: one AI job, run like the names job, with up to 10 min. The AI is told the prompt (`summary-prompt.md` in the settings folder if it exists, else the default that ships with the app in `src/pod_convo/summary-prompt.md`) followed by a fixed format, so the prompt can change how it writes but never which parts exist. It is asked with the YouTube title, channel, description and chapters (hints only), the Speakers (`S2 = Paul Christiano (guest)`), then the whole Transcript, one `[hh:mm:ss] S1: <text>` per line. It answers JSON:
+
+```json
+{ "theme": "…",
+  "key_points": [ { "text": "…", "at": "00:06:12" } ],
+  "topics": [ { "at": "00:00:00", "title": "…", "gist": "…" } ],
+  "guests": [ { "speaker": "S2", "name": "…", "bio": "…" } ],
+  "mentioned": [ { "name": "…", "kind": "Book", "note": "…", "url": "…" | null, "at": "00:08:44" | null, "own_work": true } ],
+  "quotes": [ { "text": "…", "at": "00:19:02" } ] }
+```
+
+The app checks it (spec §6.6 Time links):
+- Every `at` must be a Transcript line's time; the app turns it into that line's start and Speaker. A Key point or Topic whose time points at no line, a missing part, an empty Theme, no Key point or no Topic is **bad output**.
+- A Best quote is kept only if it is said **word for word** (case and punctuation aside) in one Transcript line **and** in the raw speech-to-text output (`raw/speech-to-text.json`, before clean-up); its time is that line's, even if the AI gave another. None left is bad output. At most 6 Key points and 5 Best quotes.
+- A Mentioned `url` is kept only if that URL is written in the YouTube description; otherwise the item stays, as plain text. A Mentioned time that points at nothing is dropped. The guest's own work goes first.
+- A guest who is the host (`role: "host"`) is dropped; no guests hides the Guest bio part.
+
+Bad output is tried once more without a word. If that is bad too, the Episode is `failed` at `summary` with "The Summary didn't come out right." / "Press Retry to write it again." (`details`: why, and both replies), and Retry writes it again. Signed out or a usage limit mid-way: it waits (above). Otherwise it writes `summary.json` (below) and `summary.md` (the readable twin: each part as a heading, time links as YouTube links at that second; rewritten whenever Speaker names change), and adds `"summary": "claude"` to `models` and `"summary"` to `timings`.
 
 ### `POST /api/episodes`
 Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": false }`. Checks the link and fetches metadata only (the app's own yt-dlp, `--skip-download`), which takes a few seconds.
@@ -143,10 +166,30 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 - Before any words: `{ "done": false, "speakers": [], "lines": [] }`.
 - A **Speaker**: `{ "id": "S2", "name": "Paul Christiano" | null, "role": "host" | "guest" | null, "confirmed": false }`. A `name` of `null` shows as "Speaker 2" for `S2` (the number in its id, so it never changes when another Speaker is merged away). `confirmed`: the user pressed **Looks right** or saved an **Edit**; while some names are guessed and not confirmed, the Hub shows the "Speaker names guessed by AI" bar.
 
+### `GET /api/episodes/{id}/summary`
+The Episode's Summary, `{ "summary": <Summary> | null }` (`null` until it is written), or `404`. `summary.json` saves Speaker ids, never names; this endpoint adds each one's name as it is now, so a rename shows at once (the web app fetches it again on each `speakers` event).
+
+```json
+{
+  "written": "2026-12-04T10:00:00+00:00",
+  "ai": "claude",
+  "theme": "…",
+  "key_points": [ { "text": "…", "time": 372.0, "speaker_id": "S2", "speaker": "Paul Christiano", "quote": "<that line's first sentence>" } ],
+  "topics": [ { "start": 0.0, "end": 1120.0, "title": "Intro", "gist": "…" } ],
+  "guests": [ { "speaker_id": "S2", "name": "Paul Christiano", "bio": "…" } ],
+  "mentioned": [ { "name": "…", "kind": "Book", "note": "…", "url": "https://…" | null, "time": 524.0 | null, "own_work": false } ],
+  "quotes": [ { "text": "…", "time": 1142.0, "speaker_id": "S2", "speaker": "Paul Christiano" } ]
+}
+```
+
+- A Topic ends where the next one starts; the last one where the Transcript ends.
+- `guests[].name`: the Speaker's name as it is now, else the AI's name for them. `speaker_id` is `null` for a guest who doesn't speak. `[]`: no guest.
+- `summary.json` has the same shape without `speaker` (and with the AI's guest names).
+
 ### `POST /api/episodes/{id}/speakers`
-**Looks right** or a saved **Edit** of the Speaker names (spec §6.5). Body: `{ "names": { "S2": "Paul Christiano", … } }`: only the Speakers listed change; `""` or `null` makes one "Speaker N" again; `{ "names": {} }` (Looks right) changes no name. The web app sends only the names the user changed, so a guess that lands while Edit is open is kept. Afterwards every Speaker is `confirmed`. If it fails, the Hub says "Pod_Convo couldn't save the names. Try again." and keeps the form open.
+**Looks right** or a saved **Edit** of the Speaker names (spec §6.5). Body: `{ "names": { "S2": "Paul Christiano", … }, "seen": { "S1": "Dwarkesh Patel", "S2": null, … } }`: only the Speakers listed in `names` change; `""` or `null` makes one "Speaker N" again; `{ "names": {} }` (Looks right) changes no name. The web app sends only the names the user changed, so a guess that lands while Edit is open is kept. `seen` (optional) is the names the user was looking at (`null`: "Speaker N"): afterwards the Speakers they changed, and those still named as they saw them, are `confirmed`, so a guess that landed meanwhile isn't confirmed unseen. Without `seen`, every Speaker is `confirmed`. If it fails, the Hub says "Pod_Convo couldn't save the names. Try again." and keeps the form open.
 - **Same name = merge** (any case, spaces trimmed): the later Speaker goes into the first one with that name. Its lines get the first one's id (turn boundaries never move), it leaves the `speakers` list, and `transcript.json` keeps `"merged": { "S3": "S2" }` so saved answers that point at `S3` show the name of `S2`.
-- A rename changes one spot, the Speaker list in `transcript.json`; then `transcript.md` and `kept.md` are rewritten, Chat and Kept answers show the new names from the API at once, and each Chat's AI is told with its next question. (`claude --resume` keeps a session's first system prompt, so the change goes in the message: the text sent to the CLI starts with `(Speaker names changed: "Paul Christiano" is now "Paul F. Christiano". The Transcript above still has the old names; use the new ones from now on.)` and a blank line, only when names changed since that Chat's AI last heard them. The note is not saved in the Chat's messages.)
+- A rename changes one spot, the Speaker list in `transcript.json`; then `transcript.md`, `summary.md` and `kept.md` are rewritten, Chat, Kept answers and the Summary show the new names from the API at once, and each Chat's AI is told with its next question. (`claude --resume` keeps a session's first system prompt, so the change goes in the message: the text sent to the CLI starts with `(Speaker names changed: "Paul Christiano" is now "Paul F. Christiano". The Transcript above still has the old names; use the new ones from now on.)` and a blank line, only when names changed since that Chat's AI last heard them. The note is not saved in the Chat's messages.)
 - `200` `{ "speakers": [ <Speaker>, … ] }`, then a `speakers` event. `404` no such Episode. `409` the Transcript isn't done. `422` a Speaker id that isn't there.
 
 ### Chat
@@ -198,7 +241,7 @@ Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`
 Stop the answer being written, with the CLI's own interrupt. If it is still going 5 s later, the helper is killed. The words so far are saved, marked `stopped`, and the next question starts a new helper with `--resume`. Body (optional): `{ "force": true }` is **Force stop**: kill the helper now. `200` `{}`. `404` no such Episode or Chat.
 
 #### `GET /api/claude/sign-in`
-Is the user's `claude` signed in? It is started like a helper (same flags, same environment) and asked only for its startup reply (`initialize`); no question is sent. `200` `{ "signed_in": true | false | null }` (`null`: no `claude`, or it didn't say).
+Is the user's `claude` signed in? It is started like a helper (same flags, same environment) and asked only for its startup reply (`initialize`); no question is sent. `200` `{ "signed_in": true | false | null }` (`null`: no `claude`, or it didn't say). When it is `true`, Speaker names and Summaries waiting for sign-in carry on at once.
 
 #### `POST /api/claude/sign-in`
 **Sign in**: opens a macOS Terminal window running the real `claude auth login` (with the same `CLAUDE_CONFIG_DIR`, if one is set). Never our own login screen. `200` `{}`. `404` no `claude`.
