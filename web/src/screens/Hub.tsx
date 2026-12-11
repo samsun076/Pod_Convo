@@ -26,6 +26,7 @@ import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
 import { openHome, openSettings } from '@/lib/route'
+import { SettingsButton } from '@/components/TopBar'
 import { useSignIn } from '@/lib/signin'
 import { useSummary } from '@/lib/summary'
 import {
@@ -113,6 +114,9 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
             Already in your library
           </span>
         )}
+        <div className={cn('shrink-0', !(episode && (count > 0 || already)) && 'ml-auto')}>
+          <SettingsButton />
+        </div>
       </header>
       {episode === null && <p className="px-top-x text-muted-foreground">This Episode isn't in your library.</p>}
       <div

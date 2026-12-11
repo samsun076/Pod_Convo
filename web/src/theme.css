@@ -41,6 +41,7 @@
   --sh: 0 0 0 1px var(--line);
   --speaker: #7a7a85; /* an unnamed Speaker's round mark */
   --video-bg: #000;
+  --logo-end: #ffb03a;
   color-scheme: light;
 }
 
@@ -70,6 +71,7 @@
   --sh: 0 0 0 1px var(--line);
   --speaker: #7a7a85;
   --video-bg: #000;
+  --logo-end: #ffb03a;
   color-scheme: dark;
 }
 
@@ -215,6 +217,19 @@
   --text-kept-q: 13px; /* a Kept answer's question */
   --text-kept: 14.5px; /* a Kept answer */
   --text-kept--line-height: 1.62;
+  --text-logo: 17px; /* "Pod_Convo" in the top bar */
+  --text-logo--letter-spacing: -0.02em;
+  --text-logo--font-weight: 800;
+  /* Settings */
+  --text-settings-title: 36px; /* "Settings" */
+  --text-settings-title--letter-spacing: -0.035em;
+  --text-settings-title--font-weight: 800;
+  --text-settings-group: 20px; /* a section's heading: AI, Transcript… */
+  --text-settings-group--letter-spacing: -0.02em;
+  --text-settings-group--font-weight: 800;
+  --text-settings-small: 12.5px; /* the grey line under a row's name */
+  --text-prompt: 12.5px; /* the Summary prompt box, mono */
+  --text-prompt--line-height: 1.6;
   --text-stopped: 26px; /* "Pod_Convo stopped." */
   --text-stopped--letter-spacing: -0.025em;
   --text-stopped--font-weight: 800;
@@ -380,6 +395,38 @@
   --spacing-kept-y: 14px;
   --spacing-kept-q: 6px;
   --spacing-kept-meta: 8px;
+  /* the top bar's logo */
+  --spacing-logo: 20px;
+  --spacing-logo-glyph: 12px;
+  --spacing-logo-gap: 8px;
+  --radius-logo: 7px;
+  /* Settings */
+  --container-settings: 980px;
+  --spacing-settings-nav: 180px; /* the section list */
+  --spacing-settings-gap: 40px; /* between the list and the sections */
+  --spacing-settings-y: 24px;
+  --spacing-settings-bottom: 120px;
+  --spacing-settings-head-top: 10px;
+  --spacing-settings-head-bottom: 24px;
+  --spacing-settings-note: 4px; /* "Changes save by themselves." under the title */
+  --spacing-settings-group: 30px; /* between sections */
+  --spacing-settings-group-head: 10px;
+  --spacing-nav-x: 10px;
+  --spacing-nav-y: 6px;
+  --spacing-nav-top: 20px;
+  --spacing-row-x: 16px;
+  --spacing-row-y: 13px;
+  --spacing-row-gap: 14px;
+  --spacing-select: 30px; /* dropdowns and the segmented pickers */
+  --spacing-select-x: 10px;
+  --spacing-seg-pad: 2px;
+  --spacing-seg-x: 12px;
+  --spacing-seg-y: 4px;
+  --spacing-status-dot: 7px;
+  --spacing-prompt-x: 14px;
+  --spacing-prompt-y: 12px;
+  --spacing-prompt-height: 320px; /* the Summary prompt box */
+  --spacing-folder-input: 360px;
   /* the Stopped page */
   --spacing-stopped-icon: 56px;
   --spacing-stopped-note: 6px;
@@ -404,6 +451,12 @@
   --shadow-starter: inset 0 0 0 1px var(--line); /* a Starter question */
   --shadow-starter-hover: inset 0 0 0 1px var(--accent);
   --shadow-tip: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
+  --shadow-seg-on: 0 1px 2px rgba(0, 0, 0, 0.15); /* the picked part of System / Light / Dark */
+}
+
+/* The logo's square: the orange accent fading to amber, as in the mockup. */
+@utility logo-mark {
+  background-image: linear-gradient(135deg, var(--accent), var(--logo-end));
 }
 
 /* An Ad break's folded bar in the Transcript: grey diagonal stripes. */

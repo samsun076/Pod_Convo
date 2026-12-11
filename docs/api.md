@@ -42,6 +42,7 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `chat_gone` | `{ "episode": "<video id>", "chat": "<Chat id>" }` | A Chat was deleted. |
 | `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words (without its closing list of moments). |
 | `kept` | `{ "episode": "<video id>", "kept": [ <Kept answer>, … ] }` | An answer was kept or let go, or Speaker names changed. The full list, newest first. |
+| `best_model` | `<Best model>` (see `GET /api/settings`) | The Best Transcript model's download moved on, finished or failed. |
 | `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript (a merge changes its lines too) and the Summary again. Each Chat of the Episode also comes again as a `chat` event. |
 
 Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
@@ -349,6 +350,60 @@ App-wide problems, to show as a banner on every page until they go away.
 ```
 
 Today the only one is a failed yt-dlp update. yt-dlp updates silently at start (at most once a day, or always if the last update failed) and after every failed download. A failed update is saved in `settings.json`, so the problem stays across restarts until a good update clears it.
+
+### Settings
+
+Settings (spec §11) save as soon as they change, in `settings.json` in the settings folder (`~/Library/Application Support/Pod_Convo/`; `POD_CONVO_SETTINGS_DIR` overrides it for development). Keys not changed are kept.
+
+#### `GET /api/settings`
+```json
+{
+  "default_ai": "claude",
+  "ais": [
+    { "id": "claude", "name": "Claude (my login)", "set_up": true, "model": "recommended",
+      "models": [ { "id": "recommended", "name": "Recommended" }, { "id": "opus", "name": "Opus" },
+                  { "id": "sonnet", "name": "Sonnet" }, { "id": "haiku", "name": "Haiku" } ] },
+    { "id": "codex", "name": "Codex (my login)", "set_up": false, "model": "recommended", "models": [ … ] },
+    { "id": "claude_api", "name": "Claude (API key)", "set_up": false, … },
+    { "id": "openai_api", "name": "OpenAI (API key)", "set_up": false, … }
+  ],
+  "transcript_quality": "fast",
+  "best_model": { "state": "missing", "percent": null, "error": null },
+  "look": "system",
+  "episode_folder": "/Users/you/Pod_Convo",
+  "episodes": 12,
+  "version": "0.1.0"
+}
+```
+- `ais`: all four AIs (spec §8), in this order. `set_up`: usable now (today only Claude, when `claude` is found). `default_ai` as in `GET /api/ais` (`null`: none set up).
+- `model`: the Model picked for that AI. "Recommended" passes no model, so the AI uses its own default. For Claude the others go to `claude --model <id>` for every new helper (Chats, Recaps, Speaker names, Summaries).
+- `best_model`: the Best Transcript model (4.3 GB). `state`: `missing` · `downloading` (`percent` 0–100) · `ready` · `failed` (`error`: why).
+- `episodes`: how many Episodes are in the Episode folder.
+
+#### `PATCH /api/settings`
+Change any of `default_ai`, `models` (`{ "<AI id>": "<model id>" }`), `transcript_quality` (`fast` · `best`), `look` (`system` · `light` · `dark`). `200` with the settings as `GET` gives them. `422` a value it doesn't have, or a Default AI that isn't set up.
+
+Picking `best` starts downloading the Best model in the background (also again after a failed download: that is Retry); `best_model` events show its progress. The quality only changes Transcripts not yet made.
+
+#### `POST /api/settings/episode-folder`
+Move every Episode to a new Episode folder, then use it. Body: `{ "folder": "/Volumes/Big/Pods" }` (a full path; `~` works). Each `<Show>/<Episode>` folder moves as it is. All or nothing: if one can't move, the ones already moved go back and nothing is deleted.
+- `200` with the settings as `GET` gives them.
+- `409` an Episode is in line or being processed. `422` not a full path, or it is a file. `500` the move failed (`detail` says why; nothing was deleted, the old folder is still used).
+
+#### `GET /api/settings/summary-prompt`
+`200` `{ "prompt": "<text>", "edited": false }`. `edited`: the user's own prompt (`summary-prompt.md` in the settings folder) rather than the default.
+
+#### `PUT /api/settings/summary-prompt`
+Body: `{ "prompt": "<text>" }`. Writes `summary-prompt.md`; empty, or the default again, deletes it. Changes only new Summaries and Rewrites. `200` as `GET`.
+
+#### `DELETE /api/settings/summary-prompt`
+**Reset to default**: deletes `summary-prompt.md`. `200` as `GET` (the default, `edited: false`).
+
+#### `POST /api/log-folder`
+**Open log folder**: a Finder window with `server.log` picked (in the settings folder). `200` `{}`.
+
+#### `POST /api/quit`
+**Quit Pod_Convo**: the server stops cleanly. `200` `{}`. Open windows then show "Pod_Convo stopped." (the launcher starts it again).
 
 ### `GET /api/episodes/{id}/thumbnail.jpg`
 The Episode's saved thumbnail (`image/jpeg`), or `404`.

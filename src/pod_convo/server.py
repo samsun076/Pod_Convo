@@ -3,12 +3,14 @@
 import json
 import os
 import secrets
+import signal
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
 from contextlib import asynccontextmanager
+from importlib.metadata import version as package_version
 from pathlib import Path
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
@@ -34,6 +36,48 @@ from pod_convo.youtube import Refused, YouTube, video_id
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE = "pod_convo_token"
 LONG_SECONDS = 6 * 3600  # longer than this: ask before adding
+
+
+class BestModel:
+    """The Best Transcript model (4.3 GB), downloaded in the background once it is picked. Its progress goes out
+    live as `best_model`; settings.json remembers once it is all here."""
+
+    def __init__(self, settings_dir: Path, events: EventBus, fetch: Callable[[str, Callable[[float], None]], None]):
+        self._settings_dir, self._events, self._fetch = settings_dir, events, fetch
+        self._lock = threading.Lock()
+        self._now: dict | None = None  # {state: downloading | failed, percent, error} while not ready
+
+    def state(self) -> dict:
+        with self._lock:
+            if self._now:
+                return dict(self._now)
+        ready = settings.read(self._settings_dir).get("best_model_ready")
+        return {"state": "ready" if ready else "missing", "percent": None, "error": None}
+
+    def download(self) -> None:
+        """Start it (or try again after a failure). Does nothing while it is downloading or once it is here."""
+        with self._lock:
+            if (self._now and self._now["state"] == "downloading") or (
+                    not self._now and settings.read(self._settings_dir).get("best_model_ready")):
+                return
+            self._now = {"state": "downloading", "percent": 0, "error": None}
+        threading.Thread(target=self._run, name="best-model", daemon=True).start()
+
+    def _set(self, now: dict | None) -> None:
+        with self._lock:
+            self._now = now
+        self._events.publish("best_model", self.state())
+
+    def _run(self) -> None:
+        self._events.publish("best_model", self.state())
+        try:
+            self._fetch("best", lambda percent: self._set(
+                {"state": "downloading", "percent": int(percent), "error": None}))
+        except Exception as error:  # the network or the disk: show it, with Retry
+            self._set({"state": "failed", "percent": None, "error": str(error)[-2000:]})
+            return
+        settings.save(self._settings_dir, best_model_ready=True)
+        self._set(None)
 
 
 class Codes:
@@ -104,6 +148,22 @@ class StopHow(BaseModel):
     force: bool = False  # Force stop: kill the helper now
 
 
+class SettingsChange(BaseModel):
+    """Any of these; the rest of settings.json is kept."""
+    default_ai: str | None = None
+    models: dict[str, str] | None = None  # AI id → model id, as GET /api/settings lists them
+    transcript_quality: Literal["fast", "best"] | None = None
+    look: Literal["system", "light", "dark"] | None = None
+
+
+class EpisodeFolder(BaseModel):
+    folder: str  # a full path; ~ is allowed
+
+
+class SummaryPrompt(BaseModel):
+    prompt: str
+
+
 class NewEpisode(BaseModel):
     link: str
     long_ok: bool = False  # the user already said "Add anyway" to a long Episode
@@ -120,10 +180,12 @@ def create_app(
     speakers_slot: Callable[[], tuple[Labeller, Labeller]] | None = None,
     claude: str | None = None,
     sponsorblock: Callable[[str], list[dict]] | None = None,
+    download_model: Callable[[str, Callable[[float], None]], None] | None = None,
 ) -> FastAPI:
     """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines), `speakers_slot`
     (main and fallback speaker-label runs), `claude` (the user's CLI) and `sponsorblock` (video id → its segments)
-    are the outer edges; tests pass fakes.
+    and `download_model` (Transcript quality, progress(percent) → the speech-to-text model downloaded) are the outer
+    edges; tests pass fakes.
     `steps=[]` runs no line."""
     youtube = youtube or YouTube()
     mac = mac or RealMac()
@@ -134,7 +196,12 @@ def create_app(
         return Library(settings.episode_folder(settings_dir))
 
     find_claude = (lambda: claude) if claude else claude_cli.find
-    chats = Chats(library, events, settings_dir / "ai-room", mac.trash, cli=find_claude,
+
+    def claude_model() -> str | None:
+        picked = settings.model(settings_dir, "claude")
+        return None if picked == settings.RECOMMENDED["id"] else picked
+
+    chats = Chats(library, events, settings_dir / "ai-room", mac.trash, cli=find_claude, model=claude_model,
                   idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)),
                   fresh_at=float(os.environ.get("POD_CONVO_FRESH_AT_PERCENT", FRESH_AT * 100)) / 100)
 
@@ -148,7 +215,7 @@ def create_app(
             events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
             chats.names_changed(id)
 
-    ai = AI(find_claude, settings_dir / "ai-room")
+    ai = AI(find_claude, settings_dir / "ai-room", claude_model)
 
     if steps is None:
         get_audio = GetAudio(youtube, updates, mac.online)
@@ -160,6 +227,8 @@ def create_app(
             WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments),
         ]
     line = Line(library, steps, events, mac)
+    best = BestModel(settings_dir, events, download_model or (lambda quality, progress: speech_slot.download(
+        settings_dir, quality, progress)))
 
     def fetch_helper() -> None:
         try:
@@ -393,6 +462,91 @@ def create_app(
     def list_ais() -> dict:
         found, default = ais()
         return {"ais": found, "default": default}
+
+    def settings_view() -> dict:
+        saved = settings.read(settings_dir)
+        found, default = ais()
+        set_up = {a["id"] for a in found}
+        folder = settings.episode_folder(settings_dir)
+        return {
+            "default_ai": default,
+            "ais": [{"id": id, "name": name, "set_up": id in set_up, "models": settings.models(id),
+                     "model": settings.model(settings_dir, id)} for id, name in settings.AIS.items()],
+            "transcript_quality": saved.get("transcript_quality") if saved.get("transcript_quality") in
+            settings.QUALITIES else "fast",
+            "look": saved.get("look") if saved.get("look") in settings.LOOKS else "system",
+            "best_model": best.state(),
+            "episode_folder": str(folder),
+            "episodes": len(Library(folder).episodes()),
+            "version": package_version("pod-convo"),
+        }
+
+    @app.get("/api/settings")
+    def get_settings() -> dict:
+        return settings_view()
+
+    @app.patch("/api/settings")
+    def change_settings(change: SettingsChange) -> dict:
+        changes = change.model_dump(exclude_none=True)
+        if "default_ai" in changes and changes["default_ai"] not in [a["id"] for a in ais()[0]]:
+            raise HTTPException(422, "That AI isn't set up")
+        if "models" in changes:
+            for ai_id, model in changes["models"].items():
+                if not any(m["id"] == model for m in settings.models(ai_id)):
+                    raise HTTPException(422, "No such model")
+            changes["models"] = (settings.read(settings_dir).get("models") or {}) | changes["models"]
+        settings.save(settings_dir, **changes)
+        if changes.get("transcript_quality") == "best":
+            best.download()  # 4.3 GB: fetched now, so the next Episode doesn't wait for it
+        return settings_view()
+
+    @app.post("/api/settings/episode-folder")
+    def move_episode_folder(given: EpisodeFolder) -> dict:
+        """Move every Episode to a new Episode folder, then use it. Not while an Episode is being processed."""
+        to = Path(given.folder.strip()).expanduser()
+        if not to.is_absolute():
+            raise HTTPException(422, "Give the folder's full path, like ~/Podcasts.")
+        if to.exists() and not to.is_dir():
+            raise HTTPException(422, "That's a file, not a folder.")
+        old = library()
+        with adding, line.held() as still:
+            if not still or any(episode["status"] in working for _, episode in old.episodes()):
+                raise HTTPException(409, "An Episode is being processed. Move the folder once it's done.")
+            if to.resolve() != old.root.resolve():
+                try:
+                    old.move(to)
+                except OSError as error:
+                    raise HTTPException(500, f"Couldn't move the Episodes: {error.strerror or error}. "
+                                             "Nothing was deleted.")
+                settings.save(settings_dir, episode_folder=str(to))
+        return settings_view()
+
+    @app.post("/api/log-folder")
+    def open_log_folder() -> dict:
+        """Settings › Open log folder: Finder, with the server's log picked (it lives in the settings folder)."""
+        mac.show_in_finder(settings_dir / "server.log")
+        return {}
+
+    # How Quit Pod_Convo stops the server. `pod-convo` sets its own (a clean uvicorn stop); this is the fallback.
+    app.state.quit = lambda: os.kill(os.getpid(), signal.SIGTERM)
+
+    @app.post("/api/quit")
+    def quit_app() -> dict:
+        """Settings › Quit Pod_Convo. Open windows then show "Pod_Convo stopped." """
+        app.state.quit()
+        return {}
+
+    @app.get("/api/settings/summary-prompt")
+    def get_summary_prompt() -> dict:
+        return summary.prompt(settings_dir)
+
+    @app.put("/api/settings/summary-prompt")
+    def put_summary_prompt(given: SummaryPrompt) -> dict:
+        return summary.save_prompt(settings_dir, given.prompt)
+
+    @app.delete("/api/settings/summary-prompt")
+    def reset_summary_prompt() -> dict:
+        return summary.save_prompt(settings_dir, "")
 
     @app.post("/api/episodes/{id}/chats", status_code=201)
     def new_chat(id: str, new: NewChat) -> dict:

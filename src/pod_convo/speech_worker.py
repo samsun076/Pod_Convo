@@ -3,7 +3,8 @@
     python -m pod_convo.speech_worker '{"engine": …, "repo": …, "revision": …, "audio": …, "out": …}'
 
 It downloads the model on first use, decodes the audio, transcribes it, and writes the engine's own
-output to `out`. Progress goes to stdout as JSON lines: `{"download": 0–100}`, then `{"progress": 0–100}`
+output to `out` (`{"fetch_only": true, "repo": …, "revision": …}` only downloads the model).
+Progress goes to stdout as JSON lines: `{"download": 0–100}`, then `{"progress": 0–100}`
 (Cohere adds `"segments"`: what it heard in that window, so the Transcript fills in as it goes).
 Errors go to stderr with a non-zero exit.
 """
@@ -156,6 +157,8 @@ def whisper(path: Path, audio) -> dict:
 def main() -> None:
     job = json.loads(sys.argv[1])
     path = fetch(job["repo"], job["revision"])
+    if job.get("fetch_only"):  # Settings › Transcript: just download the model
+        return
     audio = decode(job["audio"])
     run = {"cohere": cohere, "whisper": whisper}[job["engine"]]
     raw = {"engine": job["engine"], "model": job["repo"], "revision": job["revision"]} | run(path, audio)

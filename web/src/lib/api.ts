@@ -341,3 +341,73 @@ export async function switchSummary(
   }).catch(() => null)
   return response?.ok ? await response.json() : null
 }
+
+/** Settings (spec §11, docs/api.md Settings). Saved by the server in settings.json as soon as they change. */
+export type Look = 'system' | 'light' | 'dark'
+export type Quality = 'fast' | 'best'
+export type Model = { id: string; name: string }
+export type SettingsAI = { id: string; name: string; set_up: boolean; models: Model[]; model: string }
+/** The Best Transcript model: `downloading` (with %), `failed` (with the error), `ready` or `missing`. */
+export type BestModel = { state: 'missing' | 'downloading' | 'ready' | 'failed'; percent: number | null; error: string | null }
+export type Settings = {
+  default_ai: string | null
+  ais: SettingsAI[]
+  transcript_quality: Quality
+  best_model: BestModel
+  look: Look
+  episode_folder: string
+  episodes: number
+  version: string
+}
+export type SettingsChange = Partial<{
+  default_ai: string
+  models: Record<string, string>
+  transcript_quality: Quality
+  look: Look
+}>
+export type SummaryPrompt = { prompt: string; edited: boolean }
+
+const json = (body: unknown): RequestInit => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+export async function getSettings(): Promise<Settings | null> {
+  const response = await fetch('/api/settings').catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+export async function changeSettings(change: SettingsChange): Promise<Settings | null> {
+  const response = await fetch('/api/settings', { method: 'PATCH', ...json(change) }).catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+/** Move every Episode to a new Episode folder. `error`: why it didn't (nothing was deleted). */
+export async function moveEpisodeFolder(folder: string): Promise<{ settings: Settings } | { error: string }> {
+  const response = await fetch('/api/settings/episode-folder', { method: 'POST', ...json({ folder }) }).catch(() => null)
+  if (!response) return { error: SERVER_DOWN }
+  const body = await response.json().catch(() => ({}))
+  return response.ok ? { settings: body } : { error: typeof body.detail === 'string' ? body.detail : SERVER_DOWN }
+}
+
+export async function getSummaryPrompt(): Promise<SummaryPrompt | null> {
+  const response = await fetch('/api/settings/summary-prompt').catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+export async function saveSummaryPrompt(prompt: string): Promise<SummaryPrompt | null> {
+  const response = await fetch('/api/settings/summary-prompt', { method: 'PUT', ...json({ prompt }) }).catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+/** Reset to default: the user's own prompt file goes. */
+export async function resetSummaryPrompt(): Promise<SummaryPrompt | null> {
+  const response = await fetch('/api/settings/summary-prompt', { method: 'DELETE' }).catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+export async function openLogFolder(): Promise<void> {
+  await fetch('/api/log-folder', { method: 'POST' }).catch(() => null)
+}
+
+/** Quit Pod_Convo: the server stops; the window then shows "Pod_Convo stopped." */
+export async function quitApp(): Promise<void> {
+  await fetch('/api/quit', { method: 'POST' }).catch(() => null)
+}

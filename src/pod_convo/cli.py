@@ -63,6 +63,11 @@ def serve(settings_dir: Path, port: int) -> None:
             timeout_graceful_shutdown=2,
         ))
 
+        def quit_now() -> None:  # Settings › Quit Pod_Convo
+            server.should_exit = True
+
+        app.state.quit = quit_now
+
         def quit_when_idle() -> None:
             stop = threading.Event()
             while not stop.wait(IDLE_CHECK_SECONDS):

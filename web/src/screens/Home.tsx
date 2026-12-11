@@ -2,6 +2,7 @@ import { Link, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { EpisodeCard } from '@/components/EpisodeCard'
 import { Thumbnail } from '@/components/Thumbnail'
+import { Logo, SettingsButton } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { addEpisode, listEpisodes, type Episode } from '@/lib/api'
@@ -92,65 +93,73 @@ export function Home() {
   }, [add])
 
   return (
-    <main className="mx-auto max-w-page px-page-x">
-      <section className="pt-hero-top pb-hero-bottom text-center">
-        <h1 className="mb-hero-gap font-display text-hero">What are we talking about tonight?</h1>
-        <PasteBox
-          link={link}
-          paste={paste}
-          onChange={(value) => {
-            setLink(value)
-            if (paste.state === 'refused') setPaste({ state: 'idle' })
-          }}
-          onAdd={() => add(link)}
-        />
-        {paste.state === 'refused' && (
-          <p
-            role="alert"
-            className="mx-auto mt-note-top flex max-w-paste items-center justify-center gap-note-gap text-note text-destructive"
-          >
-            <TriangleAlert aria-hidden className="size-icon-sm shrink-0" />
-            <span>
-              {paste.message} <span className="text-muted-foreground">Nothing was added.</span>
-            </span>
-          </p>
-        )}
-        {paste.state === 'confirm' && (
-          <div
-            role="group"
-            aria-label="Long Episode"
-            className="mx-auto mt-note-top flex max-w-paste items-center justify-center gap-note-gap text-note"
-          >
-            <span>{paste.question}</span>
-            <Button size="sm" onClick={() => add(paste.link, true)} className="h-small-button-height px-small-button-x">
-              Add
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setPaste({ state: 'idle' })
-                setLink('')
-              }}
-              className="h-small-button-height px-small-button-x"
+    <>
+      <header className="flex h-top items-center px-top-x">
+        <Logo />
+        <div className="ml-auto">
+          <SettingsButton />
+        </div>
+      </header>
+      <main className="mx-auto max-w-page px-page-x">
+        <section className="pt-hero-top pb-hero-bottom text-center">
+          <h1 className="mb-hero-gap font-display text-hero">What are we talking about tonight?</h1>
+          <PasteBox
+            link={link}
+            paste={paste}
+            onChange={(value) => {
+              setLink(value)
+              if (paste.state === 'refused') setPaste({ state: 'idle' })
+            }}
+            onAdd={() => add(link)}
+          />
+          {paste.state === 'refused' && (
+            <p
+              role="alert"
+              className="mx-auto mt-note-top flex max-w-paste items-center justify-center gap-note-gap text-note text-destructive"
             >
-              Cancel
-            </Button>
-          </div>
-        )}
-      </section>
-      {episodes.length > 0 && (
-        <section
-          aria-label="Episodes"
-          className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-card-min),1fr))] gap-cards-gap pb-hero-bottom"
-        >
-          {episodes.map((episode) => (
-            <EpisodeCard key={episode.id} episode={episode} onChange={upsert} />
-          ))}
+              <TriangleAlert aria-hidden className="size-icon-sm shrink-0" />
+              <span>
+                {paste.message} <span className="text-muted-foreground">Nothing was added.</span>
+              </span>
+            </p>
+          )}
+          {paste.state === 'confirm' && (
+            <div
+              role="group"
+              aria-label="Long Episode"
+              className="mx-auto mt-note-top flex max-w-paste items-center justify-center gap-note-gap text-note"
+            >
+              <span>{paste.question}</span>
+              <Button size="sm" onClick={() => add(paste.link, true)} className="h-small-button-height px-small-button-x">
+                Add
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setPaste({ state: 'idle' })
+                  setLink('')
+                }}
+                className="h-small-button-height px-small-button-x"
+              >
+                Cancel
+              </Button>
+            </div>
+          )}
         </section>
-      )}
-      {toast && <AddedToast episode={toast} onOpen={() => openHub(toast.id)} />}
-    </main>
+        {episodes.length > 0 && (
+          <section
+            aria-label="Episodes"
+            className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-card-min),1fr))] gap-cards-gap pb-hero-bottom"
+          >
+            {episodes.map((episode) => (
+              <EpisodeCard key={episode.id} episode={episode} onChange={upsert} />
+            ))}
+          </section>
+        )}
+        {toast && <AddedToast episode={toast} onOpen={() => openHub(toast.id)} />}
+      </main>
+    </>
   )
 }
 

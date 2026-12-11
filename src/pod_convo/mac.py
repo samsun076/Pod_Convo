@@ -1,4 +1,4 @@
-"""The Mac edge: the Trash, keeping the Mac awake, whether the internet is there, and Terminal."""
+"""The Mac edge: the Trash, keeping the Mac awake, whether the internet is there, Finder and Terminal."""
 
 import os
 import socket
@@ -45,6 +45,13 @@ class Mac:
             return True
         except OSError:
             return False
+
+    def show_in_finder(self, path: Path) -> None:
+        """Open a Finder window with `path` picked (or its folder, if it isn't there yet)."""
+        if path.exists():
+            subprocess.run(["/usr/bin/open", "-R", str(path)], check=True, capture_output=True, timeout=30)
+        else:
+            subprocess.run(["/usr/bin/open", str(path.parent)], check=True, capture_output=True, timeout=30)
 
     def run_in_terminal(self, command: str) -> None:
         """Open a new macOS Terminal window running `command` (a shell line). Done by opening a `.command` file

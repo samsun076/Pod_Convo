@@ -85,6 +85,19 @@ def test_claude_runs_in_a_clean_room_with_no_tools_and_no_api_keys(done, claude,
     assert run["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
 
 
+def test_the_model_picked_in_settings_goes_to_claude_and_recommended_passes_none(done, claude):
+    _, client = done
+    ask(client, "What do they talk about?")
+    answered(client)
+    assert "--model" not in claude.runs()[0]["started"]
+
+    client.patch("/api/settings", json={"models": {"claude": "sonnet"}})
+    ask(client, "And then?")
+    answered(client)
+    args = claude.runs()[-1]["started"]
+    assert args[args.index("--model") + 1] == "sonnet"
+
+
 def test_the_whole_transcript_with_speaker_names_and_times_goes_in_the_system_prompt(done, claude):
     _, client = done
 

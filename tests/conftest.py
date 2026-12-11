@@ -144,7 +144,7 @@ def missing_thumbnails() -> set[str]:
 
 
 class FakeMac:
-    """Stands in for the Mac's Trash, its keep-awake switch, the internet and Terminal."""
+    """Stands in for the Mac's Trash, its keep-awake switch, the internet, Finder and Terminal."""
 
     def __init__(self, trash_dir) -> None:
         self.trash_dir = trash_dir
@@ -152,9 +152,13 @@ class FakeMac:
         self.awake_log: list[bool] = []
         self.internet = True
         self.terminal: list[str] = []  # commands run in a new Terminal window
+        self.shown: list = []  # paths shown in Finder
 
     def run_in_terminal(self, command: str) -> None:
         self.terminal.append(command)
+
+    def show_in_finder(self, path) -> None:
+        self.shown.append(path)
 
     def trash(self, path) -> None:
         self.trash_dir.mkdir(exist_ok=True)
@@ -308,6 +312,34 @@ def sponsorblock() -> FakeSponsorBlock:
     return FakeSponsorBlock()
 
 
+class FakeModels:
+    """Stands in for downloading a speech-to-text model (the network edge). Holds at 40 % until `finish()`;
+    then works, or fails with `error`."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.go = threading.Event()
+        self.error: str | None = None
+
+    def __call__(self, quality, progress) -> None:
+        self.asked.append(quality)
+        progress(40)
+        self.go.wait(10)
+        if self.error:
+            raise RuntimeError(self.error)
+        progress(100)
+
+    def finish(self) -> None:
+        self.go.set()
+
+
+@pytest.fixture
+def models():
+    fake = FakeModels()
+    yield fake
+    fake.finish()
+
+
 @pytest.fixture
 def claude(tmp_path) -> FakeClaude:
     return FakeClaude(tmp_path / "claude-bin")
@@ -333,9 +365,9 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude, sponsorblock):
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude, sponsorblock, models):
     """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac, speech engines and speaker-label
-    helper, `claude` and SponsorBlock). `start.stop()` stops it."""
+    helper, `claude`, SponsorBlock and model downloads). `start.stop()` stops it."""
     running = []
 
     def download(url: str) -> bytes:
@@ -349,7 +381,7 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, sp
         app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
                          speech=lambda: (speech.main, speech.fallback),
                          speakers_slot=lambda: (speakers.main, speakers.fallback),
-                         claude=str(claude.path), sponsorblock=sponsorblock)
+                         claude=str(claude.path), sponsorblock=sponsorblock, download_model=models)
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 
-/** Where the app is: Home, or one Episode's Hub. Kept in the URL hash (#/episode/<id>). */
-export type Route = { screen: 'home' } | { screen: 'hub'; id: string; already: boolean }
+/** Where the app is: Home, one Episode's Hub, or Settings. Kept in the URL hash (#/episode/<id>, #/settings). */
+export type Route = { screen: 'home' } | { screen: 'hub'; id: string; already: boolean } | { screen: 'settings' }
 
 function read(): Route {
+  if (location.hash === '#/settings') return { screen: 'settings' }
   const match = location.hash.match(/^#\/episode\/([^/]+)(\/already)?$/)
   return match ? { screen: 'hub', id: decodeURIComponent(match[1]), already: !!match[2] } : { screen: 'home' }
 }
@@ -12,7 +13,7 @@ export function openHub(id: string, already = false) {
   location.hash = `#/episode/${encodeURIComponent(id)}${already ? '/already' : ''}`
 }
 
-/** Settings (spec §11). Until the Settings page is built this lands on Home. */
+/** Settings (spec §11). */
 export function openSettings() {
   location.hash = '#/settings'
 }
