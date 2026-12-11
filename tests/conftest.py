@@ -43,6 +43,15 @@ def own_codex_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(home))
 
 
+@pytest.fixture(autouse=True)
+def own_claude_config(tmp_path, monkeypatch):
+    """The same for `claude`: a test that starts a real `pod-convo` (its own process, with the real `claude` on PATH)
+    and gets it to ask an AI would otherwise run the user's signed-in `claude` with their real config."""
+    config = tmp_path / "claude-config"
+    config.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+
+
 @pytest.fixture
 def free_port() -> int:
     return _free_port()

@@ -72,3 +72,18 @@ def test_uv_already_there_is_not_installed_again(mac, tmp_path):
     again = mac()
     assert again.returncode == 0, again.stderr
     assert [line for line in again.log if line.startswith("curl")] == ["curl -LsSf https://astral.sh/uv/install.sh"]
+
+
+def test_a_fresh_install_cant_pull_a_breaking_release_of_what_the_server_is_built_on():
+    """`uv tool install` ignores uv.lock, so each library the server is built on has an upper bound. yt-dlp has none:
+    the app keeps it up to date itself (YouTube changes all the time)."""
+    import tomllib
+    from packaging.requirements import Requirement
+
+    listed = tomllib.loads((INSTALL.parent / "pyproject.toml").read_text())["project"]["dependencies"]
+    found = {req.name: req for req in map(Requirement, listed)}
+    assert {"fastapi", "starlette", "pydantic", "uvicorn"} <= found.keys()
+    for name, req in found.items():
+        if name == "yt-dlp":
+            continue
+        assert any(spec.operator in ("<", "==", "~=") for spec in req.specifier), f"{name} has no upper bound"

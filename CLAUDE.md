@@ -30,6 +30,12 @@ Local Mac web app: paste a YouTube podcast link → Transcript, Summary, Chat. R
 ## Test
 - Everything: `scripts/test.sh` (pytest, then vitest).
 
+### Debug switches (env vars, test-only)
+They ship in the product but are only for tests and trying things by hand. Users never set them; never document them for users or depend on them in app code paths.
+- Where things live: `POD_CONVO_SETTINGS_DIR`, `POD_CONVO_PORT`, `POD_CONVO_BROWSER_ARGS` (extra args for the window's browser), `POD_CONVO_HELPER_URL` (fetch the speaker-label helper from elsewhere), `POD_CONVO_SOURCE` (install.sh installs from this folder).
+- Make things fail: `POD_CONVO_FAIL_SPEECH=1` (main speech engine, so the fallback runs), `POD_CONVO_FAIL_NEMOTRON=1` (main speaker-label model), `POD_CONVO_FAIL_SUMMARY`, `POD_CONVO_FAIL_MODELS=1` (every model download), `POD_CONVO_FREE_GB_FILE=<file holding GB free>` (pretend the Mac is nearly full).
+- Make things quicker: `POD_CONVO_FRESH_AT_PERCENT`, `POD_CONVO_CHAT_IDLE_SECONDS`, `POD_CONVO_CODEX_LINGER_SECONDS`, `POD_CONVO_SUMMARY_SECONDS`, `POD_CONVO_DISK_CHECK_SECONDS`, `POD_CONVO_MODEL_RETRY_SECONDS`.
+
 ## Rules
 - Small behaviour tests through public interfaces. Fakes only at the outer edges (YouTube, model engines, AI CLIs, network). pytest + vitest only.
 - Back-end tests run a real server on 127.0.0.1 (`tests/conftest.py`).
