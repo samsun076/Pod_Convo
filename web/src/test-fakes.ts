@@ -18,3 +18,43 @@ export class FakeSource extends EventTarget {
     }
   }
 }
+
+/** Stands in for YouTube's embedded player (window.YT from the IFrame API). */
+export class FakePlayer {
+  static made: FakePlayer[] = []
+  videoId: string
+  time = 0
+  state = -1
+  seeks: number[] = []
+  plays = 0
+  private events: { onReady?: () => void; onStateChange?: (event: { data: number }) => void }
+  constructor(_element: HTMLElement, options: { videoId: string; events?: FakePlayer['events'] }) {
+    this.videoId = options.videoId
+    this.events = options.events ?? {}
+    FakePlayer.made.push(this)
+    queueMicrotask(() => this.events.onReady?.())
+  }
+  seekTo(seconds: number) {
+    this.seeks.push(seconds)
+    this.time = seconds
+  }
+  playVideo() {
+    this.plays++
+    this.setState(1)
+  }
+  getCurrentTime() {
+    return this.time
+  }
+  destroy() {}
+  /** The video plays on by itself and reaches `seconds`. */
+  playingAt(seconds: number) {
+    this.time = seconds
+    this.setState(1)
+  }
+  private setState(state: number) {
+    this.state = state
+    this.events.onStateChange?.({ data: state })
+  }
+}
+
+export const FakeYT = { Player: FakePlayer, PlayerState: { PLAYING: 1, PAUSED: 2, ENDED: 0 } }

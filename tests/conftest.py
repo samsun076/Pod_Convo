@@ -145,9 +145,10 @@ class FakeMac:
         return self.internet
 
 
-RAW = {"segments": [{"start": 0.0, "end": 35.0, "text": "Welcome back. Today we talk.", "words": [
+RAW = {"segments": [{"start": 0.0, "end": 2.0, "text": "Welcome back.", "words": [
     {"word": "Welcome", "text": "Welcome", "start": 0.0, "end": 0.4},
     {"word": "back.", "text": "back.", "start": 0.5, "end": 0.9},
+]}, {"start": 2.0, "end": 35.0, "text": "Today we talk.", "words": [
     {"word": "Today", "text": "Today", "start": 2.5, "end": 2.8},
     {"word": "we", "text": "we", "start": 2.9, "end": 3.0},
     {"word": "talk.", "text": "talk.", "start": 3.1, "end": 3.5},
@@ -155,7 +156,8 @@ RAW = {"segments": [{"start": 0.0, "end": 35.0, "text": "Welcome back. Today we 
 
 
 class FakeEngine:
-    """Stands in for one speech-to-text engine (a model run in mlx). Gives back `raw`, or fails with `error`."""
+    """Stands in for one speech-to-text engine (a model run in mlx). Gives back `raw`, or fails with `error`.
+    On the way it reports its first segment as soon as it has heard it."""
 
     def __init__(self, name: str, model: str) -> None:
         self.name, self.model = name, model
@@ -172,7 +174,7 @@ class FakeEngine:
             stop.wait(10)
         if self.error:
             raise EngineFailed(self.error)
-        progress(50)
+        progress(50, segments=self.raw["segments"][:1])  # the first stretch, as soon as it is heard
         if self.held:
             stop.wait(10)
         if stop.is_set():

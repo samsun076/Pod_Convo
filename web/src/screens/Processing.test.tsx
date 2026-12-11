@@ -115,10 +115,10 @@ test('the Hub ticks the finished steps', async () => {
   render(<App />)
   const steps = await screen.findByRole('list', { name: 'Steps' })
   expect(within(steps).getAllByRole('listitem').map((s) => s.textContent)).toEqual([
-    'Get the audio',
-    'Make the Transcript46%',
-    'Find who is speaking',
-    'Write the Summary',
+    'Get the audioDone',
+    'Make the Transcript46% · about 20 s left',
+    'Find who is speakingAbout 10 s',
+    'Write the SummaryAbout 40 s',
   ])
   expect(within(steps).getAllByRole('img', { name: 'Done' })).toHaveLength(1)
 })

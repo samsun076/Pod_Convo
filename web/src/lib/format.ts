@@ -5,6 +5,15 @@ export function length(seconds: number): string {
   return h ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m`
 }
 
+/** A moment in the Episode: "0:41", "18:40", "1:52:00" (h:mm:ss from an hour on). */
+export function clock(seconds: number): string {
+  const s = Math.floor(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}
+
 /** The steps as the user sees them (spec §6), in order: [id, name, while working]. */
 export const STEPS = [
   ['audio', 'Get the audio', 'Getting the audio'],
@@ -32,4 +41,27 @@ export function statusText(episode: {
     return episode.progress === null ? doing : `${doing} · ${episode.progress}%`
   }
   return STATUS[episode.status] ?? episode.status
+}
+
+/** Rough seconds per step for a 3.5 h Episode on an M4 Pro (spec §6); they scale with the Episode's length. */
+const ROUGH = { audio: 45, transcript: 120, speakers: 30, summary: 120 } as Record<string, number>
+const ROUGH_FOR = 3.5 * 3600
+
+/** About how long a step takes for an Episode this long, in seconds. */
+export function estimate(step: string, duration: number): number {
+  return ((ROUGH[step] ?? 60) * duration) / ROUGH_FOR
+}
+
+/** A rough wait in words: "15 s" (to the next 5 s) under a minute, else "3 min". */
+export function about(seconds: number): string {
+  if (seconds < 55) return `${Math.max(5, Math.ceil(seconds / 5) * 5)} s`
+  return `${Math.max(1, Math.round(seconds / 60))} min`
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "2026-12-04" → "Dec 4, 2026". */
+export function day(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${d}, ${y}`
 }

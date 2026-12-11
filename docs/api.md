@@ -78,6 +78,7 @@ Episodes are processed **one at a time, in paste order** (the line). Get the aud
 Make the Transcript (`transcript`) runs local speech-to-text (Cohere Transcribe 2 Nano via mlx-audio, `verbatim`; Best = the 2B model, `"transcript_quality": "best"` in `settings.json`). Models download on first use into `<settings folder>/models/`. If the main engine fails, the hidden fallback (mlx-whisper large-v3-turbo) runs silently; only if both fail is the Episode `failed` ("Pod_Convo couldn't make the Transcript."). It writes into the Episode folder:
 - `raw/speech-to-text.json`: the engine's own output (segments with word times).
 - `transcript.json`: `{ "speakers": [ {"id": "S1", "name": null, "role": null, "confirmed": false} ], "lines": [ {"speaker": "S1", "start": 0.0, "end": 21.4, "text": "…", "words": [ {"text": "Welcome", "start": 0.0, "end": 0.4}, … ] }, … ] }`. Built from words; a new line (paragraph) at a sentence end followed by a ≥1 s pause, or a ≥0.3 s pause once the paragraph is 30 s long. One Speaker until Find who is speaking runs.
+- `.transcript-so-far.json` (only while it runs): the same shape as `transcript.json`, built from what has been heard so far (Cohere reports each 35 s window as it goes; the Whisper fallback only at the end). Removed once `transcript.json` is written.
 - `transcript.md`: the readable twin; each paragraph starts with a link `[hh:mm:ss](https://www.youtube.com/watch?v=<id>&t=<s>s)`.
 - `episode.json` gains `"models": {"speech_to_text": "<model repo>"}` and `"timings": {"transcript": <seconds>}`.
 
@@ -94,7 +95,34 @@ Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": 
 | `422` | `{ "refused": "<one plain sentence>" }` | Can't be added (not YouTube, playlist or channel link, private, removed, members-only, age-gated, live or not out yet). Nothing was made. |
 
 ### `GET /api/episodes/{id}`
-`{ "episode": <Episode card> }`, or `404`.
+`{ "episode": <Episode card>, "youtube": <YouTube info> }`, or `404`. The **YouTube info** is the free metadata saved when the Episode was added (it never changes):
+
+```json
+{
+  "url": "https://www.youtube.com/watch?v=1bR0gtecoHU",
+  "upload_date": "2026-11-17",
+  "description": "Ali Ghodsi joins the besties.",
+  "chapters": [ { "start": 0.0, "title": "Intro" } ]
+}
+```
+
+`upload_date` is `null` when YouTube didn't say. `chapters` is `[]` when the video has none.
+
+### `GET /api/episodes/{id}/transcript`
+The Transcript for the Hub, or `404` if there is no such Episode. Also works **while it is being made**: it then holds what has been heard so far (`done` is `false`) and grows as Make the Transcript goes on. Refetch it when an `episode` event shows its progress moving.
+
+```json
+{
+  "done": true,
+  "speakers": [ { "id": "S1", "name": null, "role": null, "confirmed": false } ],
+  "lines": [ { "speaker": "S1", "start": 0.0, "end": 21.4, "text": "Welcome back…" }, … ]
+}
+```
+
+- `done`: `true` once Make the Transcript has finished.
+- `lines`: one per paragraph, in order. Times in seconds. No word times here (they stay in `transcript.json`).
+- Before any words: `{ "done": false, "speakers": [], "lines": [] }`.
+- A `name` of `null` shows as "Speaker 1", "Speaker 2"… in list order.
 
 ### `POST /api/episodes/{id}/retry`
 Put a `failed` Episode back in line, **at the end**. It resumes from the step that failed.

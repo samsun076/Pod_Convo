@@ -3,7 +3,8 @@
     python -m pod_convo.speech_worker '{"engine": …, "repo": …, "revision": …, "audio": …, "out": …}'
 
 It downloads the model on first use, decodes the audio, transcribes it, and writes the engine's own
-output to `out`. Progress goes to stdout as JSON lines: `{"download": 0–100}`, then `{"progress": 0–100}`.
+output to `out`. Progress goes to stdout as JSON lines: `{"download": 0–100}`, then `{"progress": 0–100}`
+(Cohere adds `"segments"`: what it heard in that window, so the Transcript fills in as it goes).
 Errors go to stderr with a non-zero exit.
 """
 
@@ -22,7 +23,7 @@ SKIP = ["tests/*", "assets/*", "README.md", ".gitattributes"]  # files in the mo
 
 
 def say(**what) -> None:
-    print(json.dumps(what), flush=True)
+    print(json.dumps(what, default=float, ensure_ascii=False), flush=True)
 
 
 def fetch(repo: str, revision: str) -> Path:
@@ -95,15 +96,17 @@ def cohere(path: Path, audio) -> dict:
         result = model.generate(audio[position:end], language="en", transcript_mode="verbatim",
                                 word_timestamps=True)
         offset = position / SAMPLE_RATE
+        heard = []
         for segment in result.segments:
             segment["start"] += offset
             segment["end"] += offset
             for word in segment.get("words") or []:
                 word["start"] = round(word["start"] + offset, 3)
                 word["end"] = round(word["end"] + offset, 3)
-            segments.append(segment)
+            heard.append(segment)
+        segments += heard
         position = end
-        say(progress=int(100 * position / total))
+        say(progress=int(100 * position / total), segments=heard)
     return {"package": f"mlx-audio {version('mlx-audio')}", "mode": "verbatim", "segments": segments}
 
 

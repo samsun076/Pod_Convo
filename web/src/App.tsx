@@ -6,11 +6,13 @@ import { Hub } from './screens/Hub'
 
 export function App() {
   const route = useRoute()
+  const hub = route.screen === 'hub'
+  // The Hub fills the window (its panes scroll inside); Home scrolls as a page.
   return (
-    <>
+    <div className={hub ? 'flex h-dvh flex-col' : undefined}>
       <ProblemBanner />
-      {route.screen === 'hub' ? <Hub key={route.id} id={route.id} already={route.already} /> : <Home />}
+      {hub ? <Hub key={route.id} id={route.id} already={route.already} /> : <Home />}
       <FailedToast />
-    </>
+    </div>
   )
 }
