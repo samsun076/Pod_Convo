@@ -33,10 +33,11 @@ class WaitForAI(Exception):
     """An AI step can't run yet: no AI, signed out, or at its usage limit. The Episode waits (the line moves on) and
     carries on by itself once its step says it can (`Step.ready_again`)."""
 
-    def __init__(self, reason: str, details: str = "", resets_at: float | None = None) -> None:
+    def __init__(self, reason: str, details: str = "", resets_at: float | None = None, ai: str | None = None) -> None:
         super().__init__(reason)
-        # reason: "no_ai" · "signed_out" · "usage_limit"; resets_at: when a usage limit lifts (Unix time), if known
-        self.wait = {"reason": reason, "details": details, "resets_at": resets_at, "since": time.time()}
+        # reason: "no_ai" · "signed_out" · "usage_limit"; resets_at: when a usage limit lifts (Unix time), if known;
+        # ai: the AI it waits for ("claude", "codex"), if there is one
+        self.wait = {"reason": reason, "details": details, "resets_at": resets_at, "since": time.time(), "ai": ai}
 
 
 class StepFailed(Exception):

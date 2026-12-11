@@ -20,6 +20,7 @@ import { ErrorDetails } from '@/components/ErrorDetails'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
+  aiName,
   deleteChat,
   leaveChat,
   listAis,
@@ -40,8 +41,7 @@ import type { Player } from '@/lib/player'
 import { useSignIn } from '@/lib/signin'
 import { cn } from '@/lib/utils'
 
-const AI_NAMES: Record<string, string> = { claude: 'Claude' }
-const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and Claude still going this long: offer Force stop
+const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and the AI still going this long: offer Force stop
 const COPIED_MS = 1500 // how long Copy shows its tick
 const RED_AT = 0.9 // the context ring turns red this full
 const TRANSCRIPT_WARN_AT = 0.7 // the Transcript alone fills this much of the AI: warn
@@ -93,10 +93,10 @@ export function ChatPane({
   const [text, setText] = useState('')
   const [unsent, setUnsent] = useState(false)
   const [forceFor, setForceFor] = useState<string | null>(null) // the answer that may be force-stopped
-  const signIn = useSignIn(open)
   const scroller = useRef<HTMLDivElement>(null)
   const aiId = chat?.ai ?? fresh?.ai ?? ais.default ?? 'claude'
-  const ai = AI_NAMES[aiId] ?? aiId
+  const ai = aiName(aiId)
+  const signIn = useSignIn(open, aiId)
   const last = chat?.messages.at(-1)
   const lastKind = last?.error?.kind
   const { check } = signIn
@@ -167,7 +167,7 @@ export function ChatPane({
   /** Ask `question`: what is in the box, or (Retry) a question asked before. */
   const send = async (question = text.trim(), fromBox = true) => {
     if (!question) return
-    // Send is never disabled, but nothing goes to a signed-out Claude: the text stays in the box.
+    // Send is never disabled, but nothing goes to a signed-out AI: the text stays in the box.
     if (signIn.signedIn === false && (await check()) === false) return
     signIn.sent()
     if (fromBox) setText('')
@@ -200,7 +200,7 @@ export function ChatPane({
   const messages = signIn.signedIn === false && lastKind === 'signed_out' ? chat!.messages.slice(0, -1) : chat?.messages
   const signInNote =
     signIn.signedIn === false ? (
-      <SignInBox onSignIn={signIn.signIn} />
+      <SignInBox ai={ai} onSignIn={signIn.signIn} />
     ) : signIn.back ? (
       <p className="mb-chat-status-bottom flex items-center gap-note-gap text-chat-status text-muted-foreground">
         <Check aria-hidden className="size-icon-sm text-primary" />
@@ -234,13 +234,17 @@ export function ChatPane({
           {continued && (
             <p className="mb-chat-status-bottom flex items-center gap-note-gap text-chat-status text-muted-foreground">
               <RefreshCw aria-hidden className="size-icon-sm shrink-0" />
-              <span>
-                Continued from “
-                <button onClick={() => pick(continued.id)} className="font-medium text-foreground underline hover:text-primary">
-                  {continued.name}
-                </button>
-                ”
-              </span>
+              {'gone' in continued && continued.gone ? (
+                <span>Continued from “{continued.name}” (deleted)</span>
+              ) : (
+                <span>
+                  Continued from “
+                  <button onClick={() => pick(continued.id)} className="font-medium text-foreground underline hover:text-primary">
+                    {continued.name}
+                  </button>
+                  ”
+                </span>
+              )}
             </p>
           )}
           {transcriptFills !== null && (
@@ -304,7 +308,7 @@ export function ChatPane({
             <div aria-live="polite">
               <p className="mb-chat-status-bottom flex items-center gap-note-gap text-chat-status text-muted-foreground">
                 <span aria-hidden className="size-pulse animate-pulse rounded-pill bg-primary" />
-                {chat.draft?.status ?? 'Waiting for Claude…'}
+                {chat.draft?.status ?? `Waiting for ${ai}…`}
               </p>
               {chat.draft?.text && <Answer text={chat.draft.text} player={player} />}
             </div>
@@ -691,13 +695,14 @@ function DeleteBox({ name, onCancel, onDelete }: { name: string; onCancel: () =>
   )
 }
 
-/** "Claude isn't signed in." Sign in opens Terminal running the real `claude auth login`; never our own login. */
-function SignInBox({ onSignIn }: { onSignIn: () => void }) {
+/** "Claude isn't signed in." Sign in opens Terminal running the real `claude auth login` (or `codex login`); never our
+ * own login. */
+function SignInBox({ ai, onSignIn }: { ai: string; onSignIn: () => void }) {
   return (
     <div role="status" className="mb-answer-bottom rounded-xl bg-soft p-error-pad shadow-wait">
       <p className="flex items-center gap-note-gap font-semibold">
         <Bot aria-hidden className="size-icon shrink-0 text-primary" />
-        Claude isn't signed in.
+        {ai} isn't signed in.
       </p>
       <p className="mt-meta-gap mb-error-gap text-muted-foreground">
         Sign in in the Terminal window that opens. Pod_Convo notices by itself.

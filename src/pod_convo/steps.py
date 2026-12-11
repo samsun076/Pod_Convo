@@ -192,55 +192,58 @@ def _write(path: Path, text: str) -> None:
     temp.replace(path)
 
 
-AI_CHECK_SECONDS = 60  # while an Episode waits for sign-in, ask `claude` at most this often
+AI_CHECK_SECONDS = 60  # while an Episode waits for sign-in, ask the AI at most this often
 LIMIT_WAIT_SECONDS = 30 * 60  # a usage limit that didn't say when it lifts: try again after this long
 
 
 class AI:
-    """The Default AI for the AI steps (Speaker names, the Summary): today the user's own `claude` login, one-shot,
-    in the same clean room as a Chat. No AI, signed out or a usage limit raise WaitForAI: the Episode waits and
-    carries on by itself."""
+    """The Default AI for the AI steps (Speaker names, the Summary): the user's own `claude` or `codex` login,
+    one-shot, in the same clean room as a Chat. No AI, signed out or a usage limit raise WaitForAI: the Episode waits
+    and carries on by itself. `ais`: AI id → claude.Claude or codex.Codex; `default()`: the Default AI's id (None:
+    none set up); `model(ai id)`: its Model picked in Settings."""
 
-    def __init__(self, cli: Callable[[], str | None], room: Path,
-                 model: Callable[[], str | None] = lambda: None) -> None:
-        self._cli, self._room, self._model = cli, room, model
-        self._checked: tuple[float, bool] | None = None  # (when, signed in?)
+    def __init__(self, ais: dict, default: Callable[[], str | None],
+                 model: Callable[[str], str | None] = lambda ai: None) -> None:
+        self._ais, self._default, self._model = ais, default, model
+        self._checked: tuple[float, str, bool] | None = None  # (when, which AI, signed in?)
+
+    def id(self) -> str | None:
+        """The Default AI's id, if it is installed."""
+        ai = self._ais.get(self._default() or "")
+        return ai.id if ai and ai.installed() else None
 
     def ask(self, instructions: str, text: str, job: Job, seconds: float) -> claude.Reply:
         """One question. Raises WaitForAI, Cancelled or claude.HelperFailed."""
-        cli = self._cli()
-        if not cli:
-            raise WaitForAI("no_ai", "claude isn't installed")
-        reply = claude.ask_once(cli, self._room, instructions, text, job.cancelled, seconds,
-                                model=self._model())
+        id = self.id()
+        if not id:
+            raise WaitForAI("no_ai", "No AI is set up")
+        reply = self._ais[id].ask_once(job.folder, instructions, text, job.cancelled, seconds, model=self._model(id))
         job.stop_if_cancelled()
         if reply.problem == "signed_out":
             self._checked = None
-            raise WaitForAI("signed_out", reply.error or "")
+            raise WaitForAI("signed_out", reply.error or "", ai=id)
         if reply.problem == "usage_limit":
-            raise WaitForAI("usage_limit", reply.error or "", reply.resets_at)
+            raise WaitForAI("usage_limit", reply.error or "", reply.resets_at, ai=id)
+        reply.ai = id
         return reply
 
     def ready_again(self, wait: dict) -> bool:
         if wait.get("reason") == "usage_limit":
             return time.time() >= (wait.get("resets_at") or (wait.get("since") or 0) + LIMIT_WAIT_SECONDS)
-        cli = self._cli()
-        if not cli:
+        id = self.id()
+        if not id:
             return False
         if wait.get("reason") != "signed_out":
             return True
-        if self._checked and time.monotonic() - self._checked[0] < AI_CHECK_SECONDS:
-            return self._checked[1]
-        try:
-            signed_in = claude.signed_in(cli, self._room)
-        except claude.HelperFailed:
-            signed_in = False
-        self._checked = (time.monotonic(), signed_in)
+        if self._checked and self._checked[1] == id and time.monotonic() - self._checked[0] < AI_CHECK_SECONDS:
+            return self._checked[2]
+        signed_in = bool(self._ais[id].signed_in())
+        self._checked = (time.monotonic(), id, signed_in)
         return signed_in
 
-    def signed_in(self) -> None:
-        """The user's `claude` was just seen signed in (the web app checked): waiting Episodes needn't ask again."""
-        self._checked = (time.monotonic(), True)
+    def signed_in(self, id: str) -> None:
+        """That AI was just seen signed in (the web app checked): waiting Episodes needn't ask again."""
+        self._checked = (time.monotonic(), id, True)
 
 
 NAMES_SECONDS = 3 * 60  # longest the names job may take; after that, names stay "Speaker N"
@@ -280,7 +283,7 @@ class GuessNames(Step):
                                  {id: g["role"] for id, g in guess.items()})
 
         if names.change(job.folder, job.episode, apply):
-            job.episode.setdefault("models", {})["speaker_names"] = "claude"
+            job.episode.setdefault("models", {})["speaker_names"] = reply.ai
             self._changed(job.episode["id"])
 
 
@@ -320,7 +323,7 @@ class WriteSummary(Step):
             try:
                 reply = self._ai.ask(instructions, asked, job, SUMMARY_SECONDS)
             except claude.HelperFailed as failed:
-                problems.append(f"claude stopped: {failed}")
+                problems.append(f"The AI stopped: {failed}")
                 continue
             if reply.error or reply.stopped:
                 problems.append(reply.error or f"No answer after {SUMMARY_SECONDS // 60} min.")
@@ -331,10 +334,10 @@ class WriteSummary(Step):
             except summary.BadOutput as bad:
                 problems.append(f"{bad}\n\n{reply.text}")
                 continue
-            made = {"written": datetime.now(UTC).isoformat(timespec="microseconds"), "ai": "claude"} | made
+            made = {"written": datetime.now(UTC).isoformat(timespec="microseconds"), "ai": reply.ai} | made
             now = json.loads((job.folder / "transcript.json").read_text())  # names may have changed meanwhile
             summary.replace(job.folder, made, now, job.episode)  # a Rewrite: the old one is kept as an older version
-            job.episode.setdefault("models", {})["summary"] = "claude"
+            job.episode.setdefault("models", {})["summary"] = reply.ai
             job.episode.setdefault("timings", {})["summary"] = round(time.monotonic() - started, 1)
             return
         raise StepFailed(DIDNT_COME_OUT, PRESS_RETRY, "\n\n---\n\n".join(problems))

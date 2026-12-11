@@ -188,8 +188,6 @@ function Status({ tone, children }: { tone: 'ready' | 'off' | 'bad'; children: R
 }
 
 function AISection({ settings, change }: { settings: SettingsData; change: (wanted: SettingsChange) => void }) {
-  const claudeSetUp = settings.ais.some((ai) => ai.id === 'claude' && ai.set_up)
-  const { signedIn, signIn } = useSignIn(claudeSetUp)
   return (
     <>
       <Row title="Default AI" small="Writes every Summary. New Chats start with it.">
@@ -207,41 +205,49 @@ function AISection({ settings, change }: { settings: SettingsData; change: (want
           ))}
         </select>
       </Row>
-      {settings.ais.map((ai) => {
-        const claude = ai.id === 'claude' && ai.set_up
-        return (
-          <Row key={ai.id} title={ai.name} small={!ai.set_up ? 'Not set up yet' : claude && signedIn === false ? 'Not signed in' : undefined}>
-            {!ai.set_up ? (
-              <Status tone="off">Not set up</Status>
-            ) : signedIn === false ? (
-              <>
-                <Status tone="off">Signed out</Status>
-                <Button size="sm" variant="ghost" onClick={signIn} className="h-small-button-height bg-card2 px-small-button-x">
-                  Sign in
-                </Button>
-              </>
-            ) : signedIn ? (
-              <Status tone="ready">Ready</Status>
-            ) : (
-              <Status tone="off">Checking…</Status>
-            )}
-            <select
-              aria-label={`Model for ${ai.name}`}
-              className={selectClass}
-              value={ai.model}
-              disabled={!ai.set_up}
-              onChange={(event) => change({ models: { [ai.id]: event.target.value } })}
-            >
-              {ai.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-            </select>
-          </Row>
-        )
-      })}
+      {settings.ais.map((ai) => (
+        <AIRow key={ai.id} ai={ai} change={change} />
+      ))}
     </>
+  )
+}
+
+const LOGINS = new Set(['claude', 'codex']) // the AIs on the user's own CLI login: their sign-in is checked
+
+/** One AI: its status (with Sign in when signed out) and its Model. */
+function AIRow({ ai, change }: { ai: SettingsData['ais'][number]; change: (wanted: SettingsChange) => void }) {
+  const login = ai.set_up && LOGINS.has(ai.id)
+  const { signedIn, signIn } = useSignIn(login, ai.id)
+  return (
+    <Row title={ai.name} small={!ai.set_up ? 'Not set up yet' : login && signedIn === false ? 'Not signed in' : undefined}>
+      {!ai.set_up ? (
+        <Status tone="off">Not set up</Status>
+      ) : login && signedIn === false ? (
+        <>
+          <Status tone="off">Signed out</Status>
+          <Button size="sm" variant="ghost" onClick={signIn} className="h-small-button-height bg-card2 px-small-button-x">
+            Sign in
+          </Button>
+        </>
+      ) : !login || signedIn ? (
+        <Status tone="ready">Ready</Status>
+      ) : (
+        <Status tone="off">Checking…</Status>
+      )}
+      <select
+        aria-label={`Model for ${ai.name}`}
+        className={selectClass}
+        value={ai.model}
+        disabled={!ai.set_up}
+        onChange={(event) => change({ models: { [ai.id]: event.target.value } })}
+      >
+        {ai.models.map((model) => (
+          <option key={model.id} value={model.id}>
+            {model.name}
+          </option>
+        ))}
+      </select>
+    </Row>
   )
 }
 

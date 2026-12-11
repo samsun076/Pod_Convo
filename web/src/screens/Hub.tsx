@@ -9,6 +9,7 @@ import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
+  aiName,
   cancelEpisode,
   getEpisode,
   nameSpeakers,
@@ -381,13 +382,15 @@ function ErrorBox({ episode, onChange }: { episode: Episode; onChange: (episode:
 }
 
 /** The Speaker names and the Summary wait for an AI (spec §4 No AI yet, §12). They carry on by themselves: the server
- * looks now and then, and each sign-in check here that finds Claude signed in wakes it at once. */
+ * looks now and then, and each sign-in check here that finds that AI signed in wakes it at once. */
 function WaitingBox({ wait }: { wait: AIWait }) {
-  const signIn = useSignIn(wait.reason === 'signed_out')
+  const aiId = wait.ai ?? 'claude'
+  const ai = aiName(aiId)
+  const signIn = useSignIn(wait.reason === 'signed_out', aiId)
   if (wait.reason === 'usage_limit') {
     const when = wait.resets_at
-      ? `Claude's limit resets at ${resetTime(wait.resets_at)}. Your Summary will continue then.`
-      : 'Claude hit its usage limit. Your Summary will continue once it resets.'
+      ? `${ai}'s limit resets at ${resetTime(wait.resets_at)}. Your Summary will continue then.`
+      : `${ai} hit its usage limit. Your Summary will continue once it resets.`
     return (
       <section role="status" aria-label={when} className="rounded-xl bg-soft p-error-pad shadow-wait">
         <h2 className="flex items-center gap-note-gap font-display text-error-title">
@@ -398,7 +401,7 @@ function WaitingBox({ wait }: { wait: AIWait }) {
     )
   }
   const signedOut = wait.reason === 'signed_out'
-  const title = signedOut ? 'Your Summary is waiting for Claude.' : 'Your Summary is waiting for an AI.'
+  const title = signedOut ? `Your Summary is waiting for ${ai}.` : 'Your Summary is waiting for an AI.'
   return (
     <section role="status" aria-label={title} className="rounded-xl bg-soft p-error-pad shadow-wait">
       <h2 className="flex items-center gap-note-gap font-display text-error-title">
@@ -407,7 +410,7 @@ function WaitingBox({ wait }: { wait: AIWait }) {
       </h2>
       <p className="mt-meta-gap mb-error-gap text-muted-foreground">
         {signedOut
-          ? 'Claude is signed out. Sign in and the Summary and Speaker names carry on by themselves.'
+          ? `${ai} is signed out. Sign in and the Summary and Speaker names carry on by themselves.`
           : 'Set up an AI to get your Summary. It carries on by itself.'}
       </p>
       <div className="flex items-center gap-note-gap">

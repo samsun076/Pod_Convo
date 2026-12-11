@@ -375,13 +375,15 @@ def test_deleting_a_chat_moves_its_files_to_the_trash_and_its_kept_answers_stay(
 def test_a_new_chat_starts_with_an_ai_that_is_set_up_the_default_ai_unless_another_is_picked(done, settings_dir):
     _, client = done
 
-    assert client.get("/api/ais").json() == {"ais": [{"id": "claude", "name": "Claude (my login)"}],
-                                             "default": "claude"}
-    assert client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "codex"}).status_code == 422
+    assert client.get("/api/ais").json() == {"ais": [{"id": "claude", "name": "Claude (my login)"},
+                                                     {"id": "codex", "name": "Codex (my login)"}], "default": "claude"}
+    assert client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "openai_api"}).status_code == 422
     assert chats(client) == []
-    chat = client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "claude"}).json()["chat"]
-    assert chat["ai"] == "claude"
+    chat = client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "codex"}).json()["chat"]
+    assert chat["ai"] == "codex"
     assert ask(client, "No AI picked?").json()["chat"]["ai"] == "claude"  # the Default AI
+    client.patch("/api/settings", json={"default_ai": "codex"})
+    assert ask(client, "And now?").json()["chat"]["ai"] == "codex"
 
 
 def test_a_chat_about_a_topic_is_named_after_it_and_the_ai_gets_its_time_range(done, claude):

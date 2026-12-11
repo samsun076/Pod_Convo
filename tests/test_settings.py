@@ -32,7 +32,7 @@ def test_a_change_is_saved_in_settings_json_and_kept(opened, settings_dir):
 def test_a_wrong_value_is_refused(opened):
     _, client = opened
     assert client.patch("/api/settings", json={"look": "purple"}).status_code == 422
-    assert client.patch("/api/settings", json={"default_ai": "codex"}).status_code == 422  # not set up yet
+    assert client.patch("/api/settings", json={"default_ai": "openai_api"}).status_code == 422  # not set up yet
 
 
 def test_editing_the_summary_prompt_writes_its_file_and_reset_deletes_it(opened, settings_dir):

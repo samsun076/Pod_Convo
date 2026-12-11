@@ -110,6 +110,7 @@ class Reply:
     used: int | None = None  # tokens the session holds after this answer (its last API call: what went in and out)
     size: int | None = None  # tokens the AI can hold (its context window), if the CLI said
     compacted: bool = False  # the CLI compacted the session on the way
+    ai: str | None = None  # which AI wrote it ("claude", "codex"), for the AI steps
 
 
 class Helper:
@@ -299,3 +300,51 @@ def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading
             helper.close()
     finally:
         prompt.unlink(missing_ok=True)
+
+
+class Claude:
+    """Claude as one of the app's AIs: the user's own `claude`, one helper process per open Chat. Codex
+    (codex.Codex) has the same shape, so Chats, the Summary and Speaker names work with either."""
+
+    id, name = "claude", "Claude"
+
+    def __init__(self, cli: Callable[[], str | None], room: Path) -> None:
+        self._cli, self._room = cli, room
+
+    def installed(self) -> bool:
+        return bool(self._cli())
+
+    def helper(self, key: str, cwd: Path, instructions: str, resume: str | None = None,
+               model: str | None = None) -> Helper:
+        """A helper for one Chat (`key`). It runs in the clean room, not `cwd`: it has no tools to look anywhere."""
+        cli = self._cli()
+        if not cli:
+            raise HelperFailed("claude isn't installed")
+        self._room.mkdir(parents=True, exist_ok=True)
+        prompt = self._room / f"{key}.md"
+        prompt.write_text(instructions)
+        return Helper(cli, self._room, prompt, resume=resume, model=model)
+
+    def ask_once(self, cwd: Path, instructions: str, text: str, stop: threading.Event, seconds: float,
+                 model: str | None = None) -> Reply:
+        cli = self._cli()
+        if not cli:
+            raise HelperFailed("claude isn't installed")
+        return ask_once(cli, self._room, instructions, text, stop, seconds, model)
+
+    def signed_in(self) -> bool | None:
+        """None: no `claude`, or it wouldn't say."""
+        cli = self._cli()
+        if not cli:
+            return None
+        try:
+            return signed_in(cli, self._room)
+        except HelperFailed:
+            return None
+
+    def login_command(self) -> str | None:
+        cli = self._cli()
+        return login_command(cli) if cli else None
+
+    def close(self) -> None:
+        pass  # each helper is closed by its Chat

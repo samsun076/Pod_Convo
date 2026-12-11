@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -295,6 +296,51 @@ class FakeClaude:
         return [entry["got"] for entry in self.log() if "got" in entry]
 
 
+class FakeCodex:
+    """Stands in for the user's own `codex` (see fake_codex.py): a real program the app runs as `codex app-server`.
+    `set(answer=…, signed_out=True, hold=True, …)` before asking; `runs()` is each app-server started, `got()` every
+    JSON-RPC message the app sent."""
+
+    def __init__(self, folder: Path) -> None:
+        folder.mkdir()
+        self.path = folder / "codex"
+        self.path.write_text(f"#!{sys.executable}\n" + (Path(__file__).parent / "fake_codex.py").read_text())
+        self.path.chmod(0o755)
+        self.set()
+
+    def set(self, **scenario) -> None:
+        self.path.with_name("codex.json").write_text(json.dumps(scenario))
+
+    def log(self) -> list[dict]:
+        log = self.path.with_name("codex.log")
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def runs(self) -> list[dict]:
+        return [entry for entry in self.log() if "started" in entry]
+
+    def got(self, method: str | None = None) -> list[dict]:
+        return [entry["got"] for entry in self.log() if "got" in entry and method in (None, entry["got"].get("method"))]
+
+    def running(self) -> list[int]:
+        """The app-servers still running (their process ids)."""
+        alive = []
+        for run in self.runs():
+            try:
+                os.kill(run["pid"], 0)
+                alive.append(run["pid"])
+            except OSError:
+                pass
+        return alive
+
+    def forget(self) -> None:
+        self.path.with_name("codex.log").unlink(missing_ok=True)
+
+
+@pytest.fixture
+def codex(tmp_path) -> FakeCodex:
+    return FakeCodex(tmp_path / "codex-bin")
+
+
 class FakeSponsorBlock:
     """Stands in for SponsorBlock: `segments[video id]` is what it has for that video (none by default)."""
 
@@ -365,7 +411,8 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude, sponsorblock, models):
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude, codex, sponsorblock,
+                 models):
     """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac, speech engines and speaker-label
     helper, `claude`, SponsorBlock and model downloads). `start.stop()` stops it."""
     running = []
@@ -381,7 +428,7 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, sp
         app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
                          speech=lambda: (speech.main, speech.fallback),
                          speakers_slot=lambda: (speakers.main, speakers.fallback),
-                         claude=str(claude.path), sponsorblock=sponsorblock, download_model=models)
+                         claude=str(claude.path), codex=str(codex.path), sponsorblock=sponsorblock, download_model=models)
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()

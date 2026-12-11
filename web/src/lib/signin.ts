@@ -1,29 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { claudeSignedIn, signInToClaude } from './api'
+import { aiSignedIn, signInTo } from './api'
 
 const RECHECK_MS = 3000 // after Sign in: how often to look again
 const RECHECK_FOR_MS = 10 * 60 * 1000 // …and for how long
 
 /**
- * Is Claude signed in (spec §8)? Checked when `open` (the Chat opens, or the Summary waits for sign-in) and on window
+ * Is the AI (`ai`: "claude" or "codex") signed in (spec §8)? Checked when `open` (the Chat opens, or the Summary waits for sign-in) and on window
  * focus, and again before Send while signed out. After Sign in it looks again by itself until it is. `back`: it just
  * came back ("Send again"). Each check that finds it signed in also lets waiting Speaker names and Summaries carry on.
  */
-export function useSignIn(open: boolean) {
+export function useSignIn(open: boolean, ai = 'claude') {
   const [signedIn, setSignedIn] = useState<boolean | null>(null)
   const [back, setBack] = useState(false)
   const [waiting, setWaiting] = useState(false) // Sign in was pressed
-  const was = useRef<boolean | null>(null)
+  const was = useRef<Record<string, boolean>>({}) // what each AI said last
 
   const check = useCallback(async () => {
-    const now = await claudeSignedIn()
+    const now = await aiSignedIn(ai)
     if (now === null) return null // no answer: keep what we knew
-    setBack(was.current === false && now)
-    was.current = now
+    setBack(was.current[ai] === false && now)
+    was.current[ai] = now
     setSignedIn(now)
     if (now) setWaiting(false)
     return now
-  }, [])
+  }, [ai])
+
+  // Another AI (a Chat of another AI was picked): what we knew was about the old one.
+  const [seenAi, setSeenAi] = useState(ai)
+  if (ai !== seenAi) {
+    setSeenAi(ai)
+    setSignedIn(null)
+    setBack(false)
+    setWaiting(false)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -45,7 +54,7 @@ export function useSignIn(open: boolean) {
 
   const signIn = () => {
     setWaiting(true)
-    void signInToClaude()
+    void signInTo(ai)
   }
   return { signedIn, back, check, signIn, sent: () => setBack(false) }
 }

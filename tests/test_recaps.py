@@ -128,3 +128,87 @@ def test_start_fresh_chat_continues_from_the_old_chats_recap_and_the_old_one_sta
     wait_for(lambda: len(next(c for c in chats(client) if c["id"] == old["id"])["messages"]) == 4)
     md = next(p for p in episode_folder.glob("*/*/chats/*.md") if "Go on" in p.name).read_text()
     assert "**Continued from:** What do they talk about?" in md
+
+
+def test_two_chats_with_the_same_name_both_reach_the_ai(done, claude):
+    _, client = done
+    claude.set(answers=["Bees.", "We covered bees.", "Wasps.", "We covered wasps."])
+    first = answered(client) if ask(client, "Same?") else None
+    leave(client, first["id"])
+    recapped(client, "Same?")
+    second = answered(client) if ask(client, "Same?") else None
+    leave(client, second["id"])
+    wait_for(lambda: all(c["recap"] for c in chats(client)))
+
+    ask(client, "What did we cover?")
+    wait_for(lambda: len(claude.runs()) == 5)
+
+    prompt = claude.runs()[4]["prompt"]
+    assert "We covered bees." in prompt and "We covered wasps." in prompt
+
+
+def test_leaving_again_while_the_recap_is_being_written_gets_a_new_one_with_the_latest_messages(done, claude):
+    _, client = done
+    claude.set(answers=["Bees.", {"answer": "We covered bees.", "seconds": 1}, "We covered bees, twice."])
+    chat = answered(client) if ask(client, "What do they talk about?") else None
+    leave(client, chat["id"])  # its Recap is being written (slowly)
+    ask(client, "And then?", chat["id"])
+    answered(client, count=2)
+    leave(client, chat["id"])
+
+    wait_for(lambda: chats(client)[0]["recap"] == "We covered bees, twice.")
+    assert "And then?" in claude.got()[-1]["message"]["content"]
+
+
+def test_continued_from_follows_a_rename_of_the_old_chat_and_says_when_it_was_deleted(done, claude, episode_folder):
+    _, client = done
+    claude.set(answers=["Bees.", "We covered bees."])
+    old = answered(client) if ask(client, "What do they talk about?") else None
+    fresh = client.post(f"/api/episodes/{ID}/chats", json={"text": "Go on.", "continued_from": old["id"]}).json()["chat"]
+    answered(client)
+
+    client.patch(f"/api/episodes/{ID}/chats/{old['id']}", json={"name": "Bees"})
+    now = next(c for c in chats(client) if c["id"] == fresh["id"])
+    assert now["continued_from"] == {"id": old["id"], "name": "Bees"}
+    md = next(p for p in episode_folder.glob("*/*/chats/*.md") if "Go on" in p.name).read_text()
+    assert "**Continued from:** Bees" in md
+
+    client.delete(f"/api/episodes/{ID}/chats/{old['id']}")
+    now = next(c for c in chats(client) if c["id"] == fresh["id"])
+    assert now["continued_from"] == {"id": old["id"], "name": "Bees", "gone": True}
+
+
+def test_start_fresh_chat_with_no_recap_gives_its_ai_the_old_chat_itself(done, claude):
+    _, client = done
+    claude.set(answers=["Bees, mostly.", {"error": "Overloaded"}, "Go on then."])  # the Recap fails
+    old = answered(client) if ask(client, "What do they talk about?") else None
+
+    client.post(f"/api/episodes/{ID}/chats", json={"text": "Go on.", "continued_from": old["id"]})
+    answered(client)
+
+    prompt = claude.runs()[-1]["prompt"]
+    assert "What do they talk about?" in prompt and "Bees, mostly." in prompt
+
+
+def test_a_question_does_not_wait_for_another_chat_that_is_still_answering_before_its_recap(done, claude):
+    _, client = done
+    claude.set(answers=[{"hold": True}, "Wasps."])  # Chat A answers on and on
+    a = ask(client, "What do they talk about?").json()["chat"]
+    wait_for(lambda: (chats(client)[0]["draft"] or {}).get("text") == "Bees.")
+    leave(client, a["id"])  # its Recap waits for that answer
+
+    b = client.post(f"/api/episodes/{ID}/chats", json={"text": "Who is the guest?"}).json()["chat"]
+
+    wait_for(lambda: any(c["id"] == b["id"] and not c["answering"] for c in chats(client)), seconds=3)
+    client.post(f"/api/episodes/{ID}/chats/{a['id']}/stop", json={"force": True})
+
+
+def test_times_in_a_recap_are_checked_like_an_answer_s(done, claude, episode_folder):
+    _, client = done
+    claude.set(answers=["Bees.", "We covered bees [0:02] and wasps [00:09:00]."])  # 9:00 points at nothing
+    chat = answered(client) if ask(client, "What do they talk about?") else None
+    leave(client, chat["id"])
+
+    assert recapped(client, "What do they talk about?")["recap"] == "We covered bees [00:00:02] and wasps."
+    md = next(episode_folder.glob("*/*/chats/*.md")).read_text()
+    assert f"bees [00:00:02](https://www.youtube.com/watch?v={ID}&t=2s) and wasps." in md

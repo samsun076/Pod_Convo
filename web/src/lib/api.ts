@@ -23,7 +23,19 @@ export type Episode = {
 }
 
 /** No AI set up, signed out, or at its usage limit (`resets_at`: Unix seconds, if known). */
-export type AIWait = { reason: 'no_ai' | 'signed_out' | 'usage_limit'; details: string; resets_at: number | null; since: number }
+export type AIWait = {
+  reason: 'no_ai' | 'signed_out' | 'usage_limit'
+  details: string
+  resets_at: number | null
+  since: number
+  /** The AI it waits for: "claude" or "codex" (none: no AI set up). */
+  ai?: string | null
+}
+
+/** An AI's short name, as people see it: "Claude", "Codex". */
+export function aiName(id: string): string {
+  return ({ claude: 'Claude', codex: 'Codex' } as Record<string, string>)[id] ?? id
+}
 
 /** Something wrong with the whole app, shown as a banner on every page. */
 export type Problem = { id: string; message: string; advice: string; details: string }
@@ -108,7 +120,7 @@ export type ChatMessage = {
   stopped?: boolean
   /** The CLI compacted the Chat's session on the way to this answer. */
   compacted?: boolean
-  /** `kind`: "signed_out" (Claude isn't signed in) or "usage_limit" */
+  /** `kind`: "signed_out" (its AI isn't signed in) or "usage_limit" */
   error?: EpisodeError & { kind?: string }
 }
 
@@ -116,7 +128,7 @@ export type ChatMessage = {
 export type Chat = {
   id: string
   name: string
-  /** Which AI answers: "claude" */
+  /** Which AI answers: "claude" or "codex" */
   ai: string
   started: string
   messages: ChatMessage[]
@@ -131,7 +143,8 @@ export type Chat = {
   /** Started with Ask about this on this Topic. */
   topic?: Topic | null
   /** Started with Start fresh Chat from this Chat. */
-  continued_from?: { id: string; name: string } | null
+  /** `gone`: that Chat was deleted since. */
+  continued_from?: { id: string; name: string; gone?: boolean } | null
   /** How full the Chat is (see ChatContext). */
   context?: ChatContext
 }
@@ -202,7 +215,7 @@ export async function listAis(): Promise<Ais> {
   return response?.ok ? response.json() : { ais: [], default: null }
 }
 
-/** Stop the answer being written. `force`: Force stop (kill Claude now). */
+/** Stop the answer being written. `force`: Force stop (stop waiting for the AI now). */
 export async function stopChat(id: string, chat: string, force = false): Promise<void> {
   await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}/stop`, {
     method: 'POST',
@@ -210,15 +223,15 @@ export async function stopChat(id: string, chat: string, force = false): Promise
   }).catch(() => null)
 }
 
-/** Is the user's `claude` signed in? Null: no `claude`, or no answer. */
-export async function claudeSignedIn(): Promise<boolean | null> {
-  const response = await fetch('/api/claude/sign-in').catch(() => null)
+/** Is the user's `claude` or `codex` (`ai`) signed in? Null: not installed, or no answer. */
+export async function aiSignedIn(ai: string): Promise<boolean | null> {
+  const response = await fetch(`/api/${encodeURIComponent(ai)}/sign-in`).catch(() => null)
   return response?.ok ? (await response.json()).signed_in : null
 }
 
-/** Open macOS Terminal running the real `claude auth login`. */
-export async function signInToClaude(): Promise<void> {
-  await fetch('/api/claude/sign-in', { method: 'POST' }).catch(() => null)
+/** Open macOS Terminal running the real `claude auth login` or `codex login`. */
+export async function signInTo(ai: string): Promise<void> {
+  await fetch(`/api/${encodeURIComponent(ai)}/sign-in`, { method: 'POST' }).catch(() => null)
 }
 
 /** A Kept answer (see docs/api.md, Kept answers): a copy, so it needs nothing from its Chat. */
