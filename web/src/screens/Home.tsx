@@ -1,11 +1,17 @@
 import { Link, LoaderCircle, Plus, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EpisodeCard } from '@/components/EpisodeCard'
+import { FirstEpisode, HowItWorks } from '@/components/FirstRun'
+import { HomeFilters, type View } from '@/components/HomeFilters'
+import { InTheWorks } from '@/components/InTheWorks'
+import { ListView } from '@/components/ListView'
+import { PickUp } from '@/components/PickUp'
+import { Shelf } from '@/components/Shelf'
 import { Thumbnail } from '@/components/Thumbnail'
 import { Logo, SettingsButton } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { addEpisode, listEpisodes, type Episode } from '@/lib/api'
+import { addEpisode, listEpisodes, thumbnailUrl, type Episode } from '@/lib/api'
+import { firstEpisode, inTheWorks, pickUp, readyForYou, shelves } from '@/lib/library'
 import { onLive } from '@/lib/live'
 import { openHub } from '@/lib/route'
 import { cn } from '@/lib/utils'
@@ -24,10 +30,20 @@ export function Home() {
   const [link, setLink] = useState('')
   const [paste, setPaste] = useState<Paste>({ state: 'idle' })
   const [episodes, setEpisodes] = useState<Episode[]>([])
+  const [loaded, setLoaded] = useState(false)
   const [toast, setToast] = useState<Episode | null>(null)
   const busy = useRef(false)
+  const [show, setShow] = useState<string | null>(null)
+  const [view, setView] = useView()
 
-  const refresh = useCallback(() => listEpisodes().then(setEpisodes), [])
+  const refresh = useCallback(
+    () =>
+      listEpisodes().then((all) => {
+        setEpisodes(all)
+        setLoaded(true)
+      }),
+    [],
+  )
   useEffect(() => {
     refresh()
   }, [refresh])
@@ -92,9 +108,20 @@ export function Home() {
     return () => document.removeEventListener('paste', onPaste)
   }, [add])
 
+  const last = pickUp(episodes)
+  const all = shelves(episodes)
+  const first = firstEpisode(episodes)
+  const glow = last ?? first ?? episodes[0]
   return (
-    <>
-      <header className="flex h-top items-center px-top-x">
+    <div className="relative isolate">
+      {/* A soft glow from the last Episode's thumbnail, at the top only; it scrolls away (spec §10). */}
+      {glow && (
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-home-glow overflow-hidden home-glow">
+          <img src={thumbnailUrl(glow.id)} alt="" className="size-full scale-110 object-cover blur-glow saturate-150" />
+          <div className="absolute inset-0 bg-linear-to-b from-transparent to-background to-85%" />
+        </div>
+      )}
+      <header className="sticky top-0 z-10 flex h-top items-center bg-top-glass px-top-x backdrop-blur-top backdrop-saturate-140">
         <Logo />
         <div className="ml-auto">
           <SettingsButton />
@@ -147,19 +174,39 @@ export function Home() {
             </div>
           )}
         </section>
-        {episodes.length > 0 && (
-          <section
-            aria-label="Episodes"
-            className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-card-min),1fr))] gap-cards-gap pb-hero-bottom"
-          >
-            {episodes.map((episode) => (
-              <EpisodeCard key={episode.id} episode={episode} onChange={upsert} />
-            ))}
-          </section>
+        {loaded && episodes.length === 0 && <HowItWorks />}
+        {first && <FirstEpisode episode={first} />}
+        {!first && episodes.length > 0 && (
+          <HomeFilters
+            shelves={all}
+            total={episodes.length}
+            show={show}
+            onShow={setShow}
+            view={view}
+            onView={setView}
+          />
         )}
-        {toast && <AddedToast episode={toast} onOpen={() => openHub(toast.id)} />}
+        {!first && episodes.length > 0 && view === 'list' && (
+          <ListView episodes={episodes} shelves={all} show={show} onShow={setShow} />
+        )}
+        {!first && view === 'grid' && (
+          <>
+            {episodes.length > 0 && (
+              <div className="mt-top-row grid grid-cols-2 items-stretch gap-cards-gap mb-top-row-bottom">
+                {last && <PickUp episode={last} />}
+                <InTheWorks works={inTheWorks(episodes)} ready={readyForYou(episodes)} onChange={upsert} />
+              </div>
+            )}
+            {all
+              .filter((shelf) => show === null || shelf.show === show)
+              .map((shelf) => (
+                <Shelf key={shelf.show} shelf={shelf} onChange={upsert} />
+              ))}
+          </>
+        )}
+        {toast && <AddedToast episode={toast} first={!!first} onOpen={() => openHub(toast.id)} />}
       </main>
-    </>
+    </div>
   )
 }
 
@@ -214,14 +261,17 @@ function PasteBox({
   )
 }
 
-function AddedToast({ episode, onOpen }: { episode: Episode; onOpen: () => void }) {
+function AddedToast({ episode, first, onOpen }: { episode: Episode; first: boolean; onOpen: () => void }) {
   return (
     <div
       role="status"
       className="fixed right-toast-edge bottom-toast-edge z-20 flex max-w-toast items-center gap-toast-gap rounded-xl bg-popover py-toast-pad pr-toast-pad pl-toast-gap text-note text-popover-foreground shadow-toast"
     >
       <Thumbnail id={episode.id} className="w-toast-thumb shrink-0 rounded-sm" />
-      <b className="font-semibold">Added.</b>
+      <span>
+        <b className="font-semibold">Added.</b>
+        {first && <span className="text-muted-foreground"> Your first Episode is on its way.</span>}
+      </span>
       <Button
         size="sm"
         variant="secondary"
@@ -232,4 +282,28 @@ function AddedToast({ episode, onOpen }: { episode: Episode; onOpen: () => void 
       </Button>
     </div>
   )
+}
+
+const VIEW = 'pod_convo_home_view'
+
+/** Grid or List, remembered in this browser. */
+function useView(): [View, (view: View) => void] {
+  const [view, setView] = useState<View>(() => {
+    try {
+      return localStorage.getItem(VIEW) === 'list' ? 'list' : 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
+  return [
+    view,
+    (next) => {
+      setView(next)
+      try {
+        localStorage.setItem(VIEW, next)
+      } catch {
+        // private window or blocked storage: it still switches now
+      }
+    },
+  ]
 }

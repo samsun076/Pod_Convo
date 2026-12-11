@@ -1,4 +1,4 @@
-import { FailedToast } from './components/FailedToast'
+import { EpisodeToast } from './components/EpisodeToast'
 import { ProblemBanner } from './components/ProblemBanner'
 import { useRoute } from './lib/route'
 import { useServerGone } from './lib/stopped'
@@ -23,7 +23,7 @@ export function App() {
       ) : (
         <Home />
       )}
-      <FailedToast />
+      <EpisodeToast />
     </div>
   )
 }

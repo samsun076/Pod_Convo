@@ -22,6 +22,8 @@ const base = {
   can_cancel: true,
   warning: null,
 }
+/** A finished Episode too, so Home shows its normal cards (not the first-Episode view). */
+const done = { ...base, id: 'doneVideo01', title: 'Done Episode', show: 'Acquired', status: 'ready', can_cancel: false }
 const failed = {
   ...base,
   status: 'failed',
@@ -34,13 +36,14 @@ const failed = {
 }
 
 beforeEach(() => {
-  library = [base]
+  library = [base, done]
   problems = []
   posted = []
   location.hash = ''
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (url.endsWith('/opened')) return reply(200, {}) // the Hub notes it was opened
     if (init?.method === 'POST') {
       posted.push(url)
       if (url.endsWith('/retry')) return reply(200, { episode: { ...base, step: 'audio' } })
@@ -82,7 +85,7 @@ test('while the speech model downloads, the card says so with its %', async () =
 })
 
 test('a failed card turns red with Retry, which puts it back in line', async () => {
-  library = [failed]
+  library = [failed, done]
   render(<App />)
   const card = await screen.findByRole('article', { name: base.title })
   expect(card).toHaveTextContent('YouTube blocked the download.')
@@ -124,7 +127,7 @@ test('the Hub ticks the finished steps', async () => {
 })
 
 test('Cancel in the Hub stops the Episode and goes back Home', async () => {
-  library = [{ ...base, status: 'working', step: 'audio', progress: 10 }]
+  library = [{ ...base, status: 'working', step: 'audio', progress: 10 }, done]
   location.hash = '#/episode/1bR0gtecoHU'
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
@@ -154,7 +157,7 @@ test('a failed Episode can still be cancelled from its Hub', async () => {
 
 test('one toast fires when an Episode breaks, on any page', async () => {
   render(<App />)
-  await screen.findByRole('article')
+  await screen.findByRole('article', { name: base.title })
   emit('episode', failed)
   const toast = screen.getByRole('status')
   expect(toast).toHaveTextContent("Didn't finish: YouTube blocked the download.")

@@ -1,8 +1,9 @@
 import { RotateCw, TriangleAlert, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { retryEpisode, type Episode } from '@/lib/api'
-import { length, statusText } from '@/lib/format'
+import { length, openedText, statusText } from '@/lib/format'
 import { openHub } from '@/lib/route'
+import { NewBadge } from './InTheWorks'
 import { Progress } from './Progress'
 import { Thumbnail } from './Thumbnail'
 
@@ -18,7 +19,10 @@ export function EpisodeCard({ episode, onChange }: { episode: Episode; onChange:
       <Thumbnail id={episode.id} className="rounded-xl" />
       <div className="flex min-w-0 flex-col gap-meta-gap">
         <div className="text-meta font-medium text-muted-foreground">{episode.show}</div>
-        <h3 className="line-clamp-2 font-display text-card-title">{episode.title}</h3>
+        <h3 className="line-clamp-2 font-display text-card-title">
+          {episode.new && <NewBadge />}
+          {episode.title}
+        </h3>
         {failed && episode.error ? (
           <>
             <div className="flex items-center gap-note-gap text-note text-destructive">
@@ -42,7 +46,7 @@ export function EpisodeCard({ episode, onChange }: { episode: Episode; onChange:
         ) : (
           <div className="flex items-center gap-note-gap text-meta text-dim">
             {episode.status === 'waiting' && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
-            {length(episode.duration)} · {statusText(episode)}
+            {length(episode.duration)} · {episode.status === 'ready' ? openedText(episode.opened) : statusText(episode)}
           </div>
         )}
         {episode.status === 'working' && episode.progress !== null && (

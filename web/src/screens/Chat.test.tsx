@@ -82,6 +82,7 @@ beforeEach(() => {
       kept = kept.filter((k) => !url.endsWith(`/${k.id}`))
       return reply({})
     }
+    if (url.endsWith('/opened')) return reply({}) // the Hub notes it was opened
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body ?? '{}'))
       posted.push({ url, body })

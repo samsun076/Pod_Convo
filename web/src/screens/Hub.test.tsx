@@ -151,3 +151,15 @@ test('the top bar leads back Home', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Home' }))
   expect(await screen.findByRole('article', { name: ready.title })).toBeInTheDocument()
 })
+
+test('opening the Hub tells the server, so Home can say when it was last opened', async () => {
+  const posted: string[] = []
+  const answer = fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posted.push(url)
+    return answer(url, init)
+  })
+  render(<App />)
+  await screen.findByRole('heading', { name: ready.title })
+  expect(posted).toEqual([`/api/episodes/${ready.id}/opened`])
+})

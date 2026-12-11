@@ -332,6 +332,13 @@ def create_app(
             raise HTTPException(404, "No such Episode")
         return {"episode": card(found[1]), "youtube": youtube_info(found[1])}
 
+    @app.post("/api/episodes/{id}/opened")
+    def episode_opened(id: str) -> dict:
+        episode = line.opened(id)
+        if not episode:
+            raise HTTPException(404, "No such Episode")
+        return {"episode": card(episode)}
+
     @app.get("/api/episodes/{id}/transcript")
     def transcript(id: str) -> dict:
         found = library().find(id)

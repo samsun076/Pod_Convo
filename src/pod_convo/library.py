@@ -51,6 +51,11 @@ def card(episode: dict) -> dict:
         "waiting_for_ai": episode.get("waiting_for_ai"),
         "can_cancel": not episode.get("transcript_done", False),
         "warning": None if episode.get("english", True) else NOT_ENGLISH,
+        "added": episode.get("added"),  # ISO time it was pasted
+        "opened": episode.get("opened"),  # ISO time its Hub was last opened, or null
+        "show_url": episode.get("show_url"),  # the Show on YouTube, if YouTube said
+        # finished while no window was open, and not opened since
+        "new": episode["status"] == "ready" and bool(episode.get("finished_away")) and not episode.get("opened"),
     }
 
 

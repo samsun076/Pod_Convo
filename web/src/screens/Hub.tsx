@@ -12,6 +12,7 @@ import {
   aiName,
   cancelEpisode,
   getEpisode,
+  markOpened,
   nameSpeakers,
   retryEpisode,
   rewriteSummary,
@@ -65,6 +66,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const count = kept.all.length
 
   useEffect(() => {
+    markOpened(id)
     getEpisode(id).then((found) => {
       setEpisode(found?.episode ?? null)
       setYouTube(found?.youtube ?? null)
