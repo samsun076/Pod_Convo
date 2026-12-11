@@ -52,11 +52,12 @@ It never sees the implementer's chat. It checks the work against the ticket, not
 4. Close the issue.
 5. Close both worker windows: `orchestration worker-release`, then `orca worktree rm --delete-branch` for each child workspace. Delete leftover local branches and the implementer's remote branch. `git worktree list` should show only the main checkout and `build/v1`.
 6. Close any leftover tabs in the automation Chrome (port 9222), except one `about:blank`.
+   Then delete each worker's leftover temp folders: `/private/tmp/claude-501/-Users-dm-orca-workspaces-Pod-convo-t<NN>-*` and `/private/tmp/claude-501/-private-tmp-claude-501--Users-dm-orca-workspaces-Pod-convo-t<NN>-*`. Stop any browser-harness daemon whose BU_NAME is that ticket's. Check free disk space (`df -h /System/Volumes/Data`) and tell Dave if it is under 20 GB.
 7. Put any follow-up that belongs to a later ticket as a comment on that ticket.
 
 **FAIL:**
 1. Send the verifier's FAIL list to the implementer: `orchestration send --to dispatch:<implementer id>`. Ask it to fix only those, commit, and report.
-2. Release the old verifier, then start a **new** verifier (step 5).
+2. Release the old verifier, remove its workspace and delete its temp folders (as in PASS step 6), then start a **new** verifier (step 5).
 3. After **2 failed rounds**, stop and ask Dave.
 
 ### 7. Next
@@ -89,6 +90,8 @@ Extra rules:
 - Dave is away, so the orchestrator answers product questions; still ask with `ask` if the spec does not say.
 - If you stop a server, stop only the one you started, by its PID (never a broad pkill).
 - Use temp settings and Episode folders, never Dave's real data. Avoid leaving test folders in Dave's Trash.
+- Disk space is tight. Unless you are testing the model download itself, don't download models: make `<temp settings dir>/models` a symlink to the shared `~/.cache/pod-convo-test-models` (create it if missing; never delete or edit it).
+- Clean up before you report (required): delete every temp settings dir, Episode folder, downloaded model, audio file, throwaway Chrome profile and CLAUDE_CONFIG_DIR/CODEX_HOME you made, and anything else large in your scratchpad. Keep only screenshots in `~/Pod_Convo-uat/<NN>/`. Say in your report how much you deleted and that your scratchpad is under 50 MB.
 - Browser: only the automation Chrome (~/.chrome-automation, port 9222) or your own --user-data-dir, never Dave's Chrome. Close every tab you opened before you report. Don't leave videos playing.
 - Other workers may run at the same time. Give browser-harness your own daemon name (BU_NAME=<your workspace name>, never `auto` or the default) and only touch tabs you opened. Cookies ignore ports, so two Pod_Convo servers in one Chrome overwrite each other's token cookie: if you get 403s, use your own Chrome (`--user-data-dir=<your scratchpad>/chrome --remote-debugging-port=<free port>`) and close it when done.
 - No AppleScript/JXA driving Terminal, Chrome or other apps: it raises macOS permission prompts nobody can answer.
