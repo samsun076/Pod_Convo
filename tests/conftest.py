@@ -25,6 +25,13 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+@pytest.fixture(autouse=True)
+def no_helper_download(monkeypatch):
+    """The app fetches the speaker-label helper from GitHub at start. In tests that goes nowhere (and fails quietly),
+    also for a real `pod-convo` run as its own process."""
+    monkeypatch.setenv("POD_CONVO_HELPER_URL", "http://127.0.0.1:9/no-helper.tar.gz")
+
+
 @pytest.fixture
 def free_port() -> int:
     return _free_port()

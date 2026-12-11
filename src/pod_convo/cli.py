@@ -1,8 +1,10 @@
 """`pod-convo`: start the local server and print the opening URL.
 
 `pod-convo open` is what the Pod_Convo launcher app runs; `pod-convo make-launcher` builds that app.
+`pod-convo speakers <audio>` runs the speaker-label helper on an audio file and prints who spoke when (for checking).
 """
 
+import json
 import os
 import signal
 import socket
@@ -12,7 +14,7 @@ from pathlib import Path
 
 import uvicorn
 
-from pod_convo import launcher, settings
+from pod_convo import launcher, settings, speakers
 from pod_convo.instance import Instance
 from pod_convo.server import create_app
 
@@ -31,6 +33,8 @@ def main() -> None:
         launcher.open_app(settings_dir, port)
     elif command == ["make-launcher"]:
         print(f"Made {launcher.make_launcher(Path(sys.argv[0]).absolute())}")
+    elif len(command) == 2 and command[0] == "speakers":
+        print(json.dumps(speakers.HelperEngine(settings_dir).label(Path(command[1])), indent=1))
     elif not command:
         serve(settings_dir, port)
     else:

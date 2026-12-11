@@ -8,6 +8,8 @@ Local Mac web app: paste a YouTube podcast link → Transcript, Summary, Chat. R
 - `web/` React + Vite + TypeScript + Tailwind + shadcn/ui source.
 - `web/src/theme.css` the **one theme file**: every colour, font, size and spacing, light and dark.
 - `docs/api.md` every endpoint. The web app uses only these.
+- `helper/` the Swift speaker-label helper (FluidAudio). CI (`.github/workflows/speaker-helper.yml`) builds it when a `helper-v<version>` tag is pushed and releases it with a checksum; `src/pod_convo/speakers.py` pins that version + checksum and downloads it into Application Support.
+- `THIRD_PARTY_NOTICES.md` licences of what we ship or download.
 
 ## Run
 - Dev server: `uv run pod-convo` → open the printed URL (it sets the token cookie).
@@ -20,6 +22,9 @@ Local Mac web app: paste a YouTube podcast link → Transcript, Summary, Chat. R
 - First time: `cd web && npm install`.
 - `cd web && npm run build` (typechecks, then writes `src/pod_convo/static/`). Commit the result with the source change.
 - Lint: `cd web && npm run lint`.
+
+- Speaker helper: `cd helper && swift build -c release --arch arm64`. New version: bump it in `speakers.py`, tag `helper-v<version>`, push the tag, then pin the release's sha256 in `speakers.py`.
+- Try the helper: `pod-convo speakers <audio file>` (downloads the pinned helper, prints who spoke when). `POD_CONVO_FAIL_NEMOTRON=1` forces the community-1 fallback.
 
 ## Test
 - Everything: `scripts/test.sh` (pytest, then vitest).
