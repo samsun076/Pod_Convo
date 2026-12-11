@@ -11,6 +11,7 @@ The code is on branch `<BRANCH>`, checked out in your workspace. Someone else wr
 2. **Tests:**
    - Run the full test suite and typecheck/lint, and note the results.
    - Check the tests are small and really test the acceptance criteria (not over-built, not empty).
+   - Spot-check one or two tests the implementer says failed first: they should fail without the change.
 3. **UAT:**
    - Run the app (the `run` skill helps). Walk **every** UAT step in the ticket and check **every** acceptance criterion.
    - Use browser-harness with the dedicated automation Chrome for screens.

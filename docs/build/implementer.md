@@ -22,6 +22,7 @@ You are the **implementer** for one Pod_Convo build ticket: <ISSUE>
 6. **Report** with `worker_done`:
    - branch and commit,
    - the test command and its result,
+   - the tests you saw fail before you wrote the code (test first),
    - which UAT steps you checked,
    - anything not done or any follow-ups.
 
