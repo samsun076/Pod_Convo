@@ -106,6 +106,8 @@ export type ChatMessage = {
   /** The 2–4 moment cards under an answer. */
   moments?: TimeLink[]
   stopped?: boolean
+  /** The CLI compacted the Chat's session on the way to this answer. */
+  compacted?: boolean
   /** `kind`: "signed_out" (Claude isn't signed in) or "usage_limit" */
   error?: EpisodeError & { kind?: string }
 }
@@ -128,7 +130,17 @@ export type Chat = {
   recap?: string | null
   /** Started with Ask about this on this Topic. */
   topic?: Topic | null
+  /** Started with Start fresh Chat from this Chat. */
+  continued_from?: { id: string; name: string } | null
+  /** How full the Chat is (see ChatContext). */
+  context?: ChatContext
 }
+
+/**
+ * How full a Chat is, in tokens: `used` now, of `size` (what its AI can hold; null until it answered once). `start`:
+ * after its session's first answer (mostly the Transcript). `fresh_at`: the share at which Start fresh Chat is offered.
+ */
+export type ChatContext = { used: number; size: number | null; start?: number; fresh_at: number }
 
 /** A Topic from the Summary's Topic timeline, as Ask about this gives it to a new Chat. */
 export type Topic = { title: string; start: number; end: number }
@@ -150,7 +162,7 @@ export async function askChat(
   id: string,
   text: string,
   chat?: string,
-  start?: { ai?: string; topic?: Topic },
+  start?: { ai?: string; topic?: Topic; continued_from?: string },
 ): Promise<Chat | null> {
   const url = chat ? `${chatsUrl(id)}/${encodeURIComponent(chat)}/messages` : chatsUrl(id)
   const response = await fetch(url, {
@@ -169,6 +181,11 @@ export async function renameChat(id: string, chat: string, name: string): Promis
     body: JSON.stringify({ name }),
   }).catch(() => null)
   return response?.ok ? (await response.json()).chat : null
+}
+
+/** The user left this Chat: if it changed, the AI writes its Recap. `keepalive`: the page is going away. */
+export function leaveChat(id: string, chat: string, keepalive = false): void {
+  void fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}/leave`, { method: 'POST', keepalive }).catch(() => null)
 }
 
 /** Delete a Chat: its files go to the Trash; its Kept answers stay. */

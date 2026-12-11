@@ -57,6 +57,7 @@ if "--resume" in args and scenario.get("resume_fails"):  # the session is gone: 
          "session_id": session, "errors": [f"No conversation found with session ID: {session}"]})
     sys.exit(1)
 
+answered = 0  # questions answered in this run
 for line in sys.stdin:
     message = json.loads(line)
     note(got=message)
@@ -87,10 +88,18 @@ for line in sys.stdin:
              "error": "rate_limit", "is_api_error_message": True})
         say({"type": "result", "subtype": "success", "is_error": True, "result": said, "session_id": session})
         continue
+    if scenario.get("compact"):  # the CLI compacted the session before answering (as the real one says it)
+        say({"type": "system", "subtype": "compact_boundary", "session_id": session,
+             "compact_metadata": {"trigger": "auto", "pre_tokens": 190_000}})
     for recorded_message in recorded:
         out = json.loads(json.dumps(recorded_message).replace("Bees.", json.dumps(answer)[1:-1]))
         if "session_id" in out:
             out["session_id"] = session
+        if out["type"] == "result" and scenario.get("used"):  # how full the session is after this answer (a list:
+            used = scenario["used"]                              # one per answer in this run)
+            used = used[min(answered, len(used) - 1)] if isinstance(used, list) else used
+            out["usage"]["iterations"][-1] |= {"input_tokens": used - 6, "cache_read_input_tokens": 0,
+                                               "cache_creation_input_tokens": 0, "output_tokens": 6}
         if (scenario.get("hold") or scenario.get("stuck")) and out["type"] == "assistant":
             # hangs mid-answer until the app sends the CLI's own interrupt; `stuck` ignores even that
             while True:
@@ -107,5 +116,6 @@ for line in sys.stdin:
             break
         say(out)
     say({"type": "something_new_from_a_later_claude", "session_id": session})  # unknown types are ignored
+    answered += 1
 
 note(ended=True)  # stdin closed: the app let it go

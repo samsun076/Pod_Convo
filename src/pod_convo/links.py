@@ -4,8 +4,9 @@ time of a real line and checks every quote is really there. A citation that poin
 
 import re
 
-# [hh:mm:ss], [h:mm:ss] or [mm:ss]; a range ([a–b]) counts as its start
-TIME = re.compile(r"\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:\s*[–-]\s*[\d:]+)?\]")
+# [hh:mm:ss], [h:mm:ss], [mm:ss] or a stray 4-part [00:hh:mm:ss]; a range ([a–b]) counts as its start
+TIME = re.compile(r"\[(\d{1,2}(?::\d{1,2}){0,2}:\d{2})(?:\s*[–-]\s*[\d:]+)?\]")
+HOURS = 24  # a short [mm:ss] may be in any hour of an Episode up to this long
 # the answer's closing list of moments: "Moments:", then one "[time] "quote"" per line
 MOMENTS = re.compile(r"\n[ \t]*[*_]*Moments:?[*_]*[ \t]*(?:\n.*)?\Z", re.S | re.I)
 STARTING = re.compile(r"\n[ \t]*M(?:o(?:m(?:e(?:n(?:t(?:s:?)?)?)?)?)?)?[ \t]*\Z")  # "Moments:" half written
@@ -15,8 +16,18 @@ FEWEST, MOST = 2, 4  # moment cards under an answer
 
 
 def seconds(match: re.Match) -> int:
-    h, m, s = match.groups()
-    return int(h or 0) * 3600 + int(m) * 60 + int(s)
+    return times(match)[0]
+
+
+def times(match: re.Match) -> list[int]:
+    """What a cited time may mean, likeliest first. [mm:ss] may be in any hour (the AI sometimes drops the hour);
+    a 4-part one is [hh:mm:ss] with a stray part, at the front or (like a video timecode's frames) at the end."""
+    parts = [int(part) for part in match.group(1).split(":")]
+    if len(parts) == 2:
+        return [h * 3600 + parts[0] * 60 + parts[1] for h in range(HOURS)]
+    if len(parts) == 4:
+        return [parts[1] * 3600 + parts[2] * 60 + parts[3], parts[0] * 3600 + parts[1] * 60 + parts[2]]
+    return [parts[0] * 3600 + parts[1] * 60 + parts[2]]
 
 
 def clock(seconds: float) -> str:
@@ -75,11 +86,24 @@ def check(text: str, transcript: dict) -> tuple[str, list[dict], list[dict]]:
         if all(m["index"] != index for m in moments):
             moments.append({"index": index, "quote": quoted.group(2).strip()})
 
+    # the times that can only mean one thing (a full [hh:mm:ss], a checked moment): a short or odd time is read as
+    # the one nearest them
+    sure = [lines[m["index"]]["start"] for m in moments]
+    sure += [times(cited)[0] for cited in TIME.finditer(body) if len(times(cited)) == 1]
+
+    def where(cited: re.Match) -> int | None:
+        if seconds(cited) in moved:
+            return moved[seconds(cited)]
+        found = [(at, i) for at in times(cited) if (i := line_at(lines, at)) is not None]
+        if len(found) > 1 and sure:
+            found.sort(key=lambda hit: min(abs(hit[0] - other) for other in sure))
+        return found[0][1] if found else None
+
     links: list[dict] = []
 
     def point(match: re.Match) -> str:  # a citation and the spaces before it
         cited = TIME.search(match.group(0))
-        index = moved.get(seconds(cited), line_at(lines, seconds(cited)))
+        index = where(cited)
         if index is None:
             return ""
         if all(link["index"] != index for link in links):

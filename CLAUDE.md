@@ -13,6 +13,7 @@ Local Mac web app: paste a YouTube podcast link → Transcript, Summary, Chat. R
 
 ## Run
 - Dev server: `uv run pod-convo` → open the printed URL (it sets the token cookie).
+- Start fresh Chat sooner (to try it): `POD_CONVO_FRESH_AT_PERCENT=1` (default 80).
 - Try it without touching real data: `POD_CONVO_SETTINGS_DIR=<temp dir> POD_CONVO_PORT=<port> uv run pod-convo`, with `{"episode_folder": "<temp dir>/Pod_Convo"}` in `<temp dir>/settings.json`.
 - Front end with hot reload: `cd web && npm run dev` (talks to nothing yet; build to see it in the real app).
 - Install like a user: `uv tool install .` → `pod-convo`.

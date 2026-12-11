@@ -6,6 +6,7 @@ import queue
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,13 @@ from pod_convo import claude, links, summary
 from pod_convo.events import EventBus
 from pod_convo.library import Library, safe_name
 
+FRESH_AT = 0.8  # a Chat this full (of what its AI can hold) offers Start fresh Chat
+RECAP_SECONDS = 120  # longest the AI may take to write a Recap
+RECAP_WAIT = 90  # longest a question waits for other Chats' Recaps being written, so its AI sees them
+RECAP_INSTRUCTIONS = """You write the Recap of one Chat about a podcast Episode: a few short lines (4 at most) on what \
+the user asked and what was found, so a later Chat can pick up from it. Keep the [hh:mm:ss] times of the key moments. \
+Plain sentences: no headings, lists or Markdown. Write only the Recap.
+"""
 IDLE_SECONDS = 10 * 60  # a helper with nothing to do this long is stopped; the next question resumes its session
 NAME_LENGTH = 80
 AI_NAMES = {"claude": "Claude"}
@@ -31,10 +39,14 @@ class Locked(Exception):
     """The Transcript isn't done, so Chat isn't open yet."""
 
 
-def system_prompt(episode: dict, transcript: dict, made: dict | None = None, topic: dict | None = None) -> str:
+def system_prompt(episode: dict, transcript: dict, made: dict | None = None, topic: dict | None = None,
+                  recaps: dict[str, str] | None = None, earlier: str | None = None,
+                  continued: tuple[str, str | None] | None = None) -> str:
     """What the AI is told before any question: how to answer, the Summary (`made`, if written), then the whole
     Transcript (Speaker names + times), with the Summary's Ad breaks marked so the AI skips them unless asked.
-    `topic`: the Chat was started from it (Ask about this), so the AI starts from its stretch."""
+    `topic`: the Chat was started from it (Ask about this), so the AI starts from its stretch.
+    `recaps`: the Episode's other Chats (name → Recap). `earlier`: this Chat's own Recap (its session was lost).
+    `continued`: (name, Recap) of the Chat this one continues (Start fresh Chat)."""
     names = links.speaker_names(transcript)
     ad_breaks = summary.ad_breaks(made, transcript) if made else []
     try:
@@ -54,7 +66,8 @@ def system_prompt(episode: dict, transcript: dict, made: dict | None = None, top
         "",
         "How to answer:",
         "- Answer from the Transcript only. If it doesn't cover the question, say so plainly.",
-        "- Point to the moments you use: add the time of the Transcript line, like [00:12:34]. One time, not a range.",
+        "- Point to the moments you use: add the time of the Transcript line, like [00:12:34]: always hours, minutes"
+        " and seconds, as the Transcript writes it. One time, not a range.",
         "- End with a line saying only \"Moments:\", then your 2 to 4 best moments, one per line: the line's time and"
         " a short quote copied word for word from it, like [00:12:34] \"the exact words\". Skip it if nothing fits.",
         "- Write plain, short paragraphs. No headings, tables or Markdown.",
@@ -64,6 +77,11 @@ def system_prompt(episode: dict, transcript: dict, made: dict | None = None, top
         *(["- Skip Ad breaks (marked [Ad break starts] … [Ad break ends]: paid ads and the Show plugging itself)."
            " Use them only when the user asks about ads or sponsors."] if ad_breaks else []),
         "",
+        *(["This Chat goes on from an earlier session that was lost. What was said in it so far:", earlier, ""]
+          if earlier else []),
+        *([f'This Chat continues the user\'s Chat "{continued[0]}", which got too long. Pick up from it.',
+           *([f"Its Recap: {continued[1]}"] if continued[1] else []), ""] if continued else []),
+        *([_recaps_heading(), *[f'- "{name}": {recap}' for name, recap in recaps.items()], ""] if recaps else []),
         *(["The Episode's Summary (written from the Transcript):", "", written, ""] if written else []),
         "Transcript:",
     ]
@@ -88,6 +106,32 @@ def _renames(heard: dict[str, str], now: dict[str, str]) -> str:
             " names; use the new ones from now on.)\n\n")
 
 
+def _recaps_heading() -> str:
+    return ("Recaps of the user's other Chats about this Episode. If the user asks about another Chat, use them; you"
+            " may say \"we covered that in <Chat>\":")
+
+
+def _new_recaps(heard: dict[str, str], now: dict[str, str]) -> str:
+    """The note that starts a message when other Chats' Recaps changed since the AI last heard them, else ""."""
+    new = {name: recap for name, recap in now.items() if heard.get(name) != recap}
+    if not new:
+        return ""
+    return "\n".join(["(" + _recaps_heading(), *[f'- "{name}": {recap}' for name, recap in new.items()]]) + ")\n\n"
+
+
+def _for_recap(chat: dict, episode: dict) -> str:
+    """A Chat as plain text, for the AI writing its Recap."""
+    out = [f"Episode: {episode['title']}", f"Chat: {chat['name']}", ""]
+    if chat.get("recap"):
+        out += [f"Its Recap so far: {chat['recap']}", ""]
+    for message in chat["messages"]:
+        if message["role"] == "user":
+            out.append(f"User: {message['text']}")
+        elif message.get("text"):
+            out.append(f"AI: {message['text']}")
+    return "\n".join(out) + "\n"
+
+
 def _with_role(speaker: dict, names: dict[str, str]) -> str:
     """"Paul Christiano (guest)", or just "Speaker 3"."""
     return names[speaker["id"]] + (f" ({speaker['role']})" if speaker.get("role") else "")
@@ -110,6 +154,10 @@ def markdown(chat: dict, episode: dict) -> str:
 
     out = [f"# {chat['name']}", "", f"**Episode:** {episode['title']}  ", f"**AI:** {ai} · your login  ",
            f"**Started:** {chat['started']}", ""]
+    if chat.get("continued_from"):
+        out[-1:] = [f"**Continued from:** {chat['continued_from']['name']}", ""]
+    if chat.get("recap"):
+        out += [f"**Recap:** {links.linked(chat['recap'], url)}", ""]
     for message in chat["messages"]:
         if message["role"] == "user":
             out += [f"**You:** {message['text']}", ""]
@@ -147,17 +195,22 @@ class _Open:
         self.helper: claude.Helper | None = None
         self.heard: dict[str, str] | None = None  # the Speaker names the AI knows once the question is asked
         self.draft: dict | None = None  # {status, text} while answering
+        self.context: dict | None = None  # {used, size} from the answer just written, saved with it
+        self.fresh = False  # the question is the first in a new session
+        self.recaps: dict[str, str] = {}  # the other Chats' Recaps its AI knows once the question is asked
 
 
 class Chats:
     def __init__(self, library: Callable[[], Library], events: EventBus, room: Path, trash: Callable[[Path], None],
-                 cli: Callable[[], str | None] = claude.find, idle_seconds: float = IDLE_SECONDS) -> None:
+                 cli: Callable[[], str | None] = claude.find, idle_seconds: float = IDLE_SECONDS,
+                 fresh_at: float = FRESH_AT) -> None:
         self._library, self._events, self._room, self._cli = library, events, room, cli
         self._trash = trash
-        self._idle = idle_seconds
+        self._idle, self._fresh_at = idle_seconds, fresh_at
         self._lock = threading.Lock()
         self._writing = threading.Lock()  # one read-modify-write of a Chat file at a time
         self._open: dict[tuple[str, str], _Open] = {}  # (Episode id, Chat id) → its state
+        self._recapping: dict[tuple[str, str], threading.Event] = {}  # Recaps being written; set when done
         self._speakers: dict[Path, tuple[int, dict[str, str]]] = {}  # transcript.json → (when changed, names)
 
     # ── the API ──
@@ -168,13 +221,19 @@ class Chats:
         found.sort(key=_started, reverse=True)
         return [self._out(id, chat) for chat in found]
 
-    def start(self, id: str, text: str, ai: str = "claude", topic: dict | None = None) -> dict:
+    def start(self, id: str, text: str, ai: str = "claude", topic: dict | None = None,
+              continued_from: str | None = None) -> dict:
         """A new Chat named after its first question, which is asked at once. It keeps the `ai` it starts with.
-        `topic` ({title, start, end}: Ask about this): the Chat is named after it, and its AI is told its time range."""
+        `topic` ({title, start, end}: Ask about this): the Chat is named after it, and its AI is told its time range.
+        `continued_from` (Start fresh Chat): the Chat it goes on from; its AI starts from that one's Recap, and it
+        keeps that one's AI."""
         folder, episode = self._episode(id, open_only=True)
+        old = self._find(folder, continued_from)[1] if continued_from else None
         started = datetime.now().astimezone()
-        chat = {"id": secrets.token_hex(6), "name": _name(topic["title"] if topic else text), "ai": ai,
-                "session_id": None, "started": started.isoformat(timespec="milliseconds"), "continued_from": None, "recap": None,
+        chat = {"id": secrets.token_hex(6), "name": _name(topic["title"] if topic else text),
+                "ai": old["ai"] if old else ai, "session_id": None,
+                "started": started.isoformat(timespec="milliseconds"),
+                "continued_from": {"id": old["id"], "name": old["name"]} if old else None, "recap": None,
                 "messages": [], **({"topic": topic} if topic else {})}
         with self._writing:
             self._save(_free_path(folder / "chats", f"{started:%Y-%m-%d %H-%M-%S}", chat["name"]), chat, episode)
@@ -219,6 +278,72 @@ class Chats:
             helper.close()
         (self._room / f"{chat_id}.md").unlink(missing_ok=True)
         self._events.publish("chat_gone", {"episode": id, "chat": chat_id})
+
+    def leave(self, id: str, chat_id: str) -> None:
+        """The user left this Chat. If it changed since its last Recap, the AI writes a new one (in the background,
+        after any answer being written)."""
+        folder, _ = self._episode(id)
+        self._find(folder, chat_id)
+        self._recap_soon(id, chat_id)
+
+    def _recap_soon(self, id: str, chat_id: str) -> threading.Event:
+        """Write the Chat's Recap in the background, if it changed. The event is set when that's done."""
+        with self._lock:
+            event = self._recapping.get((id, chat_id))
+            if event:
+                return event
+            event = self._recapping[(id, chat_id)] = threading.Event()
+
+        def write() -> None:
+            try:
+                while True:  # an answer being written goes in the Recap
+                    with self._lock:
+                        state = self._open.get((id, chat_id))
+                        if not (state and state.pending):
+                            break
+                    time.sleep(0.2)
+                self._recap(id, chat_id)
+            except (NotFound, OSError, ValueError, claude.HelperFailed):
+                pass  # no Recap this time; the next leave tries again
+            finally:
+                with self._lock:
+                    del self._recapping[(id, chat_id)]
+                event.set()
+
+        threading.Thread(target=write, daemon=True).start()
+        return event
+
+    def _recap(self, id: str, chat_id: str, upto: int | None = None) -> None:
+        """The AI writes the Chat's Recap, if anything was said since the last one. `upto`: of its first messages."""
+        folder, episode = self._episode(id)
+        _, chat = self._find(folder, chat_id)
+        upto = len(chat["messages"]) if upto is None else upto
+        chat["messages"] = chat["messages"][:upto]
+        cli = self._cli()
+        if not cli or upto <= chat.get("recap_upto", 0) or not any(
+                m["role"] == "ai" and m.get("text") for m in chat["messages"]):
+            return
+        reply = claude.ask_once(cli, self._room, RECAP_INSTRUCTIONS, _for_recap(chat, episode), threading.Event(),
+                                RECAP_SECONDS)
+        if reply.error or reply.stopped or not reply.text.strip():
+            return
+        with self._writing:
+            path, chat = self._find(folder, chat_id)
+            chat["recap"], chat["recap_upto"] = re.sub(r"\s+", " ", reply.text).strip(), upto
+            self._save(path, chat, episode)
+        self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
+
+    def _recaps(self, id: str, chat_id: str) -> dict[str, str]:
+        """The other Chats' Recaps in this Episode (name → Recap), oldest Chat first. Recaps being written are
+        waited for (a while), so a question asked right after leaving a Chat sees its Recap."""
+        deadline = time.monotonic() + RECAP_WAIT
+        with self._lock:
+            writing = [event for (episode, chat), event in self._recapping.items() if episode == id and chat != chat_id]
+        for event in writing:
+            event.wait(max(0, deadline - time.monotonic()))
+        folder, _ = self._episode(id)
+        others = sorted((c for _, c in self._files(folder) if c["id"] != chat_id and c.get("recap")), key=_started)
+        return {c["name"]: c["recap"] for c in others}
 
     def stop(self, id: str, chat_id: str, force: bool = False) -> None:
         """Stop the answer being written: the CLI's own interrupt, then a kill if it goes on (`force`: kill now).
@@ -350,9 +475,11 @@ class Chats:
         return out
 
     def _add(self, id: str, chat_id: str, message: dict | None, session_id: str | None = None,
-             heard: dict[str, str] | None = None) -> dict:
+             heard: dict[str, str] | None = None, context: dict | None = None,
+             recaps: dict[str, str] | None = None) -> dict:
         """Add a message to a Chat's file (read, change, write, all under one lock) and give back the Chat.
-        `heard`: the Speaker names its AI now knows."""
+        `heard`: the Speaker names its AI now knows; `recaps`: the other Chats' Recaps it knows. `context`: how full
+        its session is now."""
         with self._writing:
             folder, episode = self._episode(id)
             path, chat = self._find(folder, chat_id)
@@ -361,6 +488,11 @@ class Chats:
                 chat["session_id"] = session_id or chat["session_id"]
                 if heard is not None:
                     chat["names"] = heard
+                if recaps is not None:
+                    chat["recaps_heard"] = recaps
+                if context:
+                    before = chat.get("context") or {}
+                    chat["context"] = ({"start": before["start"]} if "start" in before else {}) | context
                 self._save(path, chat, episode)
             return chat
 
@@ -391,7 +523,8 @@ class Chats:
                     message = _broke("Claude couldn't answer.", "Ask again in a moment.", repr(error))
                 session = state.helper.session_id if state.helper else None
                 # The names go with the session: its AI heard them in its first system prompt or since.
-                chat = self._add(id, chat_id, message, session, state.heard if session else None)
+                chat = self._add(id, chat_id, message, session, state.heard if session else None, state.context,
+                                 state.recaps if session else None)
             except NotFound:
                 chat = None  # deleted meanwhile
             except OSError:
@@ -408,7 +541,7 @@ class Chats:
             state.draft = {"status": status, "text": said}
             self._events.publish("chat_draft", {"episode": id, "chat": chat_id} | state.draft)
 
-        def ask(resume: bool = True) -> claude.Reply:
+        def ask(resume: bool = True, lost: bool = False) -> claude.Reply:
             folder, _ = self._episode(id)
             _, chat = self._find(folder, chat_id)
             names = self._names(folder)
@@ -416,10 +549,17 @@ class Chats:
             # A new session's system prompt has the names as they are now. An ongoing or resumed one keeps its first
             # system prompt (`--resume` ignores a new one), so a rename since is told in the message itself.
             told = "" if fresh else _renames(chat.get("names") or names, names)
-            state.heard = names
+            state.heard, state.fresh = names, fresh
+            with self._lock:
+                waits = any(episode == id and other != chat_id for episode, other in self._recapping)
+            if waits:
+                show("Reading your other Chats…")
+            recaps = self._recaps(id, chat_id)
+            told += "" if fresh else _new_recaps(chat.get("recaps_heard") or {}, recaps)
+            state.recaps = recaps
             if not state.helper or not state.helper.alive():
                 show("Opening Claude…")
-                state.helper = self._start_helper(id, chat_id, resume)
+                state.helper = self._start_helper(id, chat_id, recaps, resume, lost)
             show("Reading the Transcript…")
             return state.helper.ask(told + text, lambda said: show("Writing…", links.draft(said)))
 
@@ -428,7 +568,7 @@ class Chats:
                 reply = ask()
             except claude.ResumeFailed:  # the CLI lost this Chat's session: carry on in a new one
                 state.helper = None
-                reply = ask(resume=False)
+                reply = ask(resume=False, lost=True)
         except _NoClaude:
             return _broke("Pod_Convo couldn't find Claude.", "Install Claude Code and sign in, then ask again.",
                           "No `claude` on PATH or in the usual places.")
@@ -442,6 +582,11 @@ class Chats:
             message["text"], message["links"], message["moments"] = links.check(reply.text, transcript)
         if reply.stopped:
             message["stopped"] = True
+        if reply.compacted:
+            message["compacted"] = True
+        if reply.used and reply.size:
+            # `start`: after a new session's first answer, it holds mostly the Transcript (and the Summary)
+            state.context = {"used": reply.used, "size": reply.size} | ({"start": reply.used} if state.fresh else {})
         if reply.problem == "signed_out":
             state.helper.close()  # the next question starts a new one, which sees the new login
             state.helper = None
@@ -453,16 +598,32 @@ class Chats:
             message |= _broke("Claude couldn't answer.", "Ask again in a moment.", reply.error)
         return message
 
-    def _start_helper(self, id: str, chat_id: str, resume: bool = True) -> claude.Helper:
+    def _start_helper(self, id: str, chat_id: str, recaps: dict[str, str], resume: bool = True,
+                      lost: bool = False) -> claude.Helper:
+        """`lost`: the Chat's session is gone, so its new one starts from the Chat's Recap (brought up to date)."""
         cli = self._cli()
         if not cli:
             raise _NoClaude()
         folder, episode = self._episode(id)
         _, chat = self._find(folder, chat_id)
+        earlier, continued = None, None
+        if lost:
+            try:
+                self._recap(id, chat_id, upto=len(chat["messages"]) - 1)  # all but the question being asked
+            except (claude.HelperFailed, OSError):
+                pass  # it goes on from the Recap it has, if any
+            _, chat = self._find(folder, chat_id)
+            earlier = chat.get("recap")
+        if chat.get("continued_from"):
+            old = chat["continued_from"]
+            self._recap_soon(id, old["id"]).wait(RECAP_WAIT)
+            found = next((c for _, c in self._files(folder) if c["id"] == old["id"]), None)
+            continued = (found["name"] if found else old["name"], found.get("recap") if found else None)
         transcript = json.loads((folder / "transcript.json").read_text())
         prompt = self._room / f"{chat_id}.md"
         self._room.mkdir(parents=True, exist_ok=True)
-        prompt.write_text(system_prompt(episode, transcript, summary.load(folder), chat.get("topic")))
+        prompt.write_text(system_prompt(episode, transcript, summary.load(folder), chat.get("topic"), recaps, earlier,
+                                        continued))
         return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None)
 
     # ── files ──
@@ -512,7 +673,9 @@ class Chats:
         names = self._names(found[0]) if found else {}
         return {"id": chat["id"], "name": chat["name"], "ai": chat["ai"], "started": chat["started"],
                 "messages": [_shown(m, names) for m in chat["messages"]], "answering": answering, "draft": draft,
-                "queued": waiting, "recap": chat.get("recap"), "topic": chat.get("topic")}
+                "queued": waiting, "recap": chat.get("recap"), "topic": chat.get("topic"),
+                "continued_from": chat.get("continued_from"),
+                "context": (chat.get("context") or {"used": 0, "size": None}) | {"fresh_at": self._fresh_at}}
 
 
 def _free_path(folder: Path, started: str, name: str, own: Path | None = None) -> Path:

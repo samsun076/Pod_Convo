@@ -38,3 +38,25 @@ def test_a_time_with_the_wrong_hour_is_put_right_by_its_quote(done, claude):
 
     assert answer["text"] == "They talk [00:00:02]."
     assert [(m["time"], m["quote"]) for m in answer["moments"]] == [(2.5, "Today we talk.")]
+
+
+# A long Episode: the same minute and second turn up in more than one hour.
+LONG = {"lines": [{"start": s, "end": s + 20, "speaker": "S1", "text": f"Line at {s}."}
+                  for s in (408.0, 3700.0, 4008.0, 7200.0, 7225.0)],
+        "speakers": [{"id": "S1"}]}
+
+
+def test_a_short_time_in_a_long_episode_takes_the_hour_of_the_answers_other_times():
+    from pod_convo import links
+
+    text, _, _ = links.check("Function [01:01:40], then the drink [06:52].", LONG)  # meant 1:06:52
+
+    assert text == "Function [01:01:40], then the drink [01:06:48]."
+
+
+def test_a_time_with_four_parts_becomes_a_real_time():
+    from pod_convo import links
+
+    text, _, _ = links.check("Nicotine [02:00:00], then sleep [00:02:00:25].", LONG)  # meant 2:00:25
+
+    assert text == "Nicotine [02:00:00], then sleep [02:00:25]."
