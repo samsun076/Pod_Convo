@@ -142,7 +142,9 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 ### Chat
 
 The user's own `claude` answers, grounded in the Episode's Transcript (spec §8). The app runs it in JSON mode, speaking the CLI's stream-json protocol itself (not through the Agent SDK, whose wheels bundle a second ~140 MB `claude`): `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --disable-slash-commands --append-system-prompt-file <file>`, plus `--resume <session id>` when the Chat already has a session.
-- **One helper process per open Chat.** Follow-up questions go to the same one and queue up in order. It is stopped after **10 min** with nothing to do (and when the server stops); the next question starts it again with `--resume`.
+- **One helper process per open Chat.** Follow-up questions go to the same one and queue up in order. It is stopped after **10 min** with nothing to do (and when the server stops); the next question starts it again with `--resume`. If resuming fails (the CLI no longer has that session), it starts a new session instead. `POD_CONVO_CHAT_IDLE_SECONDS` changes the 10 min (for trying it out).
+- **Signed out:** the startup reply to `initialize` says `account.tokenSource: "none"` (see `GET /api/claude/sign-in`). Mid-chat, an answer that comes back `is_error` after an `authentication_failed` (or a 401) is saved as an error with `kind: "signed_out"`; the helper is then stopped, so the next question sees the new login.
+- **Usage limit:** an answer that comes back `is_error` after a `rate_limit` (or a `rate_limit_event` with `status: "rejected"`) is saved as an error with `kind: "usage_limit"`: "Claude hit its usage limit. It resets at 4 pm." (the time from the event's `resetsAt`). Nothing is asked again by itself.
 - **System prompt:** how to answer, then the whole Transcript, one line per paragraph: `[hh:mm:ss] <Speaker name>: <text>` (unnamed Speakers are "Speaker 1", "Speaker 2"…). Written to `<settings folder>/ai-room/<Chat id>.md` each time the helper starts.
 - **No tools, clean room:** `--tools ""`; `--setting-sources ""` and `--strict-mcp-config` keep out the user's settings, hooks, plugins and MCP servers; `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keep out every CLAUDE.md and auto-memory. It runs in the empty folder `<settings folder>/ai-room/`.
 - **Billing:** `ANTHROPIC_API_KEY`, `CODEX_API_KEY` and `OPENAI_API_KEY` are removed from its environment, so it always uses the user's login.
@@ -165,7 +167,7 @@ A **Chat** as the API gives it:
 ```
 
 - `name`: the first question.
-- `messages`: in order. An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details" }` (it broke; show it inline).
+- `messages`: in order. An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details", "kind"? }` (it broke; show it inline). `kind` is `"signed_out"` or `"usage_limit"` when it's one of those.
 - `queued`: follow-ups asked while an answer was being written. They wait their turn (no steering) and go into `messages` only when it comes, so each answer always sits right after its own question.
 - `answering`: a question is waiting for its answer. `draft`: the answer being written right now (`status` is one quiet line: "Opening Claude…", "Reading the Transcript…", "Writing…"), else `null`.
 
@@ -179,7 +181,13 @@ Start a Chat with its first question. Body: `{ "text": "Who is the guest?" }`. `
 Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`. If an answer is being written, the question goes in `queued` until that answer ends. Same errors as above (`404` also for no such Chat).
 
 #### `POST /api/episodes/{id}/chats/{chat}/stop`
-Stop the answer being written, with the CLI's own interrupt. The words so far are saved, marked `stopped`. `200` `{}`.
+Stop the answer being written, with the CLI's own interrupt. If it is still going 5 s later, the helper is killed. The words so far are saved, marked `stopped`, and the next question starts a new helper with `--resume`. Body (optional): `{ "force": true }` is **Force stop**: kill the helper now. `200` `{}`. `404` no such Episode or Chat.
+
+#### `GET /api/claude/sign-in`
+Is the user's `claude` signed in? It is started like a helper (same flags, same environment) and asked only for its startup reply (`initialize`); no question is sent. `200` `{ "signed_in": true | false | null }` (`null`: no `claude`, or it didn't say).
+
+#### `POST /api/claude/sign-in`
+**Sign in**: opens a macOS Terminal window running the real `claude auth login` (with the same `CLAUDE_CONFIG_DIR`, if one is set). Never our own login screen. `200` `{}`. `404` no `claude`.
 
 ### `POST /api/episodes/{id}/retry`
 Put a `failed` Episode back in line, **at the end**. It resumes from the step that failed.

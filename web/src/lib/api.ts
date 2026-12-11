@@ -94,7 +94,8 @@ export type ChatMessage = {
   text: string
   at: string
   stopped?: boolean
-  error?: EpisodeError
+  /** `kind`: "signed_out" (Claude isn't signed in) or "usage_limit" */
+  error?: EpisodeError & { kind?: string }
 }
 
 /** A Chat about one Episode (see docs/api.md, Chat). */
@@ -133,6 +134,21 @@ export async function askChat(id: string, text: string, chat?: string): Promise<
   return response?.ok ? (await response.json()).chat : null
 }
 
-export async function stopChat(id: string, chat: string): Promise<void> {
-  await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}/stop`, { method: 'POST' }).catch(() => null)
+/** Stop the answer being written. `force`: Force stop (kill Claude now). */
+export async function stopChat(id: string, chat: string, force = false): Promise<void> {
+  await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}/stop`, {
+    method: 'POST',
+    ...(force && { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ force: true }) }),
+  }).catch(() => null)
+}
+
+/** Is the user's `claude` signed in? Null: no `claude`, or no answer. */
+export async function claudeSignedIn(): Promise<boolean | null> {
+  const response = await fetch('/api/claude/sign-in').catch(() => null)
+  return response?.ok ? (await response.json()).signed_in : null
+}
+
+/** Open macOS Terminal running the real `claude auth login`. */
+export async function signInToClaude(): Promise<void> {
+  await fetch('/api/claude/sign-in', { method: 'POST' }).catch(() => null)
 }

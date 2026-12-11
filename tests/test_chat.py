@@ -1,6 +1,8 @@
 """Chat: ask the user's own `claude` about an Episode, grounded in its Transcript (spec §8, §9 Chat, §7 chats/)."""
 
 import json
+import time
+from datetime import datetime
 
 import httpx
 import pytest
@@ -174,3 +176,135 @@ def test_when_claude_cannot_answer_the_chat_says_so(done, claude):
     error = answered(client)["messages"][1]["error"]
     assert error["message"] == "Claude couldn't answer."
     assert error["details"] == "Not logged in · Please run /login"
+
+
+# ── signed out, Stop, idle, usage limit (ticket 09) ──
+
+def test_the_sign_in_check_reads_claude_s_startup_reply(opened, claude):
+    _, client = opened
+    assert client.get("/api/claude/sign-in").json() == {"signed_in": True}
+
+    claude.set(signed_out=True)  # the startup reply says `tokenSource: "none"`
+
+    assert client.get("/api/claude/sign-in").json() == {"signed_in": False}
+    assert not [m for m in claude.got() if m["type"] == "user"]  # checking asks no question
+
+
+def test_sign_in_opens_terminal_running_the_real_claude_login_for_the_same_config(opened, claude, mac, monkeypatch,
+                                                                                tmp_path):
+    _, client = opened
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "my claude"))
+
+    assert client.post("/api/claude/sign-in").status_code == 200
+
+    assert mac.terminal == [f"CLAUDE_CONFIG_DIR='{tmp_path}/my claude' {claude.path} auth login"]
+
+
+def test_signed_out_mid_chat_says_so_plainly(done, claude):
+    _, client = done
+    claude.set(signed_out=True)  # the answer comes back `is_error` with `authentication_failed`
+
+    ask(client, "What do they talk about?")
+
+    error = answered(client)["messages"][1]["error"]
+    assert error["kind"] == "signed_out"
+    assert error["message"] == "Claude isn't signed in."
+
+
+def test_a_usage_limit_says_when_it_resets_and_does_not_carry_on_by_itself(done, claude):
+    _, client = done
+    resets = datetime.now().astimezone().replace(hour=16, minute=0, second=0, microsecond=0)
+    claude.set(usage_limit=int(resets.timestamp()))
+
+    ask(client, "What do they talk about?")
+
+    error = answered(client)["messages"][1]["error"]
+    assert error["kind"] == "usage_limit"
+    assert error["message"] == "Claude hit its usage limit. It resets at 4 pm."
+    time.sleep(0.3)
+    assert len([m for m in claude.got() if m["type"] == "user"]) == 1  # no auto-continue
+
+
+def stop(client, chat, **body):
+    return client.post(f"/api/episodes/{ID}/chats/{chat}/stop", json=body or None)
+
+
+def test_stop_kills_claude_when_it_ignores_the_interrupt_and_the_next_question_still_resumes(done, claude,
+                                                                                           monkeypatch):
+    _, client = done
+    monkeypatch.setattr("pod_convo.claude.STOP_SECONDS", 0.3)  # "wait a few seconds", shortened
+    claude.set(stuck=True)  # writes "Bees." and then ignores even the interrupt
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    wait_for(lambda: (chats(client)[0]["draft"] or {}).get("text") == "Bees.")
+
+    assert stop(client, chat["id"]).status_code == 200
+
+    answer = answered(client)["messages"][1]
+    assert answer["text"] == "Bees." and answer["stopped"] is True
+    claude.set()
+    ask(client, "And then?", chat["id"])
+    assert answered(client, count=2)["messages"][3]["text"] == "Bees."
+    assert claude.runs()[-1]["started"][-2:] == ["--resume", "s-1"]
+
+
+def test_force_stop_kills_claude_at_once(done, claude):
+    _, client = done
+    claude.set(stuck=True)
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    wait_for(lambda: (chats(client)[0]["draft"] or {}).get("text") == "Bees.")
+    stop(client, chat["id"])
+
+    assert stop(client, chat["id"], force=True).status_code == 200
+
+    wait_for(lambda: not chats(client)[0]["answering"], seconds=2)  # well before the few seconds Stop waits
+    assert chats(client)[0]["messages"][1]["stopped"] is True
+
+
+def test_stop_in_a_chat_that_does_not_exist_is_404(done):
+    _, client = done
+    assert stop(client, "nope").status_code == 404
+
+
+@pytest.fixture
+def quick_idle(monkeypatch):
+    """Helpers are stopped after 0.3 s with nothing to do (instead of 10 min). Ask for it before the server."""
+    monkeypatch.setenv("POD_CONVO_CHAT_IDLE_SECONDS", "0.3")
+
+
+def test_an_idle_helper_is_stopped_and_the_next_question_resumes_its_session(quick_idle, done, claude):
+    _, client = done
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    answered(client)
+
+    wait_for(lambda: any(entry.get("ended") for entry in claude.log()))  # the helper was let go
+
+    ask(client, "And then?", chat["id"])
+    assert answered(client, count=2)["messages"][3]["text"] == "Bees."
+    assert len(claude.runs()) == 2 and claude.runs()[-1]["started"][-2:] == ["--resume", "s-1"]
+
+
+def test_if_resuming_fails_a_new_session_starts(quick_idle, done, claude):
+    _, client = done
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    answered(client)
+    wait_for(lambda: any(entry.get("ended") for entry in claude.log()))
+    claude.set(resume_fails=True, session="s-2")  # the CLI lost session s-1
+
+    ask(client, "And then?", chat["id"])
+
+    assert answered(client, count=2)["messages"][3]["text"] == "Bees."
+    assert "--resume" not in claude.runs()[-1]["started"]
+    ask(client, "And after that?", chat["id"])  # from now on, the new session is the Chat's
+    answered(client, count=3)
+    assert claude.got()[-1]["message"]["content"] == "And after that?"
+
+
+def test_a_chat_never_stays_stuck_answering_when_something_breaks(done, episode_folder):
+    _, client = done
+    [transcript] = episode_folder.glob("*/*/transcript.json")
+    transcript.write_text("{ not json")  # say the file got damaged
+
+    ask(client, "What do they talk about?")
+
+    answer = answered(client)["messages"][1]
+    assert answer["error"]["message"] == "Claude couldn't answer."

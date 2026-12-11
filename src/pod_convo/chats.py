@@ -137,12 +137,31 @@ class Chats:
         self._find(folder, chat_id)
         return self._ask(id, chat_id, text)
 
-    def stop(self, id: str, chat_id: str) -> None:
-        """Stop the answer being written (the CLI's own interrupt). Questions asked after it still get answered."""
+    def stop(self, id: str, chat_id: str, force: bool = False) -> None:
+        """Stop the answer being written: the CLI's own interrupt, then a kill if it goes on (`force`: kill now).
+        Questions asked after it still get answered."""
+        folder, _ = self._episode(id)
+        self._find(folder, chat_id)
         with self._lock:
             state = self._open.get((id, chat_id))
-        if state and state.helper and state.draft:
-            state.helper.interrupt()
+            helper = state.helper if state and state.draft else None
+        if helper:
+            helper.stop(force)
+
+    def signed_in(self) -> bool | None:
+        """Is the user's `claude` signed in? None: no `claude`, or it wouldn't say."""
+        cli = self._cli()
+        if not cli:
+            return None
+        try:
+            return claude.signed_in(cli, self._room)
+        except claude.HelperFailed:
+            return None
+
+    def login_command(self) -> str | None:
+        """The command that signs the user in to `claude` (run in Terminal). None: no `claude`."""
+        cli = self._cli()
+        return claude.login_command(cli) if cli else None
 
     def close(self) -> None:
         """Stop every helper (the server is stopping)."""
@@ -156,17 +175,17 @@ class Chats:
     def _ask(self, id: str, chat_id: str, text: str) -> dict:
         """Save the question and queue it. Asked while an answer is being written, it waits (no steering): it is
         saved when its turn comes, so every answer stays right after its own question."""
-        with self._lock:
+        with self._lock:  # all of it under the lock: questions reach the queue in the order they were asked
             state = self._open.get((id, chat_id))
+            waits = bool(state and state.pending)
+            chat = self._add(id, chat_id, None if waits else {"role": "user", "text": text, "at": _now()})
             if state is None:
                 state = self._open[(id, chat_id)] = _Open()
                 threading.Thread(target=self._work, args=(id, chat_id, state), daemon=True).start()
-            waits = state.pending > 0
             state.pending += 1
             if waits:
                 state.queued.append(text)
-        chat = self._add(id, chat_id, None if waits else {"role": "user", "text": text, "at": _now()})
-        state.questions.put((text, not waits))
+            state.questions.put((text, not waits))
         out = self._out(id, chat)
         self._events.publish("chat", {"episode": id, "chat": out})
         return out
@@ -201,13 +220,21 @@ class Chats:
                         state.queued.remove(text)
                     chat = self._add(id, chat_id, {"role": "user", "text": text, "at": _now()})
                     self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
-                message = self._answer(id, chat_id, state, text)
+                try:
+                    message = self._answer(id, chat_id, state, text)
+                except NotFound:
+                    raise
+                except Exception as error:  # never leave the Chat stuck "answering"
+                    message = _broke("Claude couldn't answer.", "Ask again in a moment.", repr(error))
                 chat = self._add(id, chat_id, message, state.helper.session_id if state.helper else None)
             except NotFound:
                 chat = None  # deleted meanwhile
-            with self._lock:
-                state.pending -= 1
-                state.draft = None
+            except OSError:
+                chat = None  # the Chat file couldn't be written; the question is dropped, the Chat goes on
+            finally:
+                with self._lock:
+                    state.pending -= 1
+                    state.draft = None
             if chat:
                 self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
 
@@ -216,12 +243,19 @@ class Chats:
             state.draft = {"status": status, "text": said}
             self._events.publish("chat_draft", {"episode": id, "chat": chat_id} | state.draft)
 
-        try:
+        def ask(resume: bool = True) -> claude.Reply:
             if not state.helper or not state.helper.alive():
                 show("Opening Claude…")
-                state.helper = self._start_helper(id, chat_id)
+                state.helper = self._start_helper(id, chat_id, resume)
             show("Reading the Transcript…")
-            reply = state.helper.ask(text, lambda said: show("Writing…", said))
+            return state.helper.ask(text, lambda said: show("Writing…", said))
+
+        try:
+            try:
+                reply = ask()
+            except claude.ResumeFailed:  # the CLI lost this Chat's session: carry on in a new one
+                state.helper = None
+                reply = ask(resume=False)
         except _NoClaude:
             return _broke("Pod_Convo couldn't find Claude.", "Install Claude Code and sign in, then ask again.",
                           "No `claude` on PATH or in the usual places.")
@@ -231,11 +265,18 @@ class Chats:
         message = {"role": "ai", "text": reply.text, "at": _now()}
         if reply.stopped:
             message["stopped"] = True
-        if reply.error:
+        if reply.problem == "signed_out":
+            state.helper.close()  # the next question starts a new one, which sees the new login
+            state.helper = None
+            message |= _broke("Claude isn't signed in.", "Sign in, then send again.", reply.error, "signed_out")
+        elif reply.problem == "usage_limit":
+            when = f" It resets at {_reset_time(reply.resets_at)}." if reply.resets_at else ""
+            message |= _broke(f"Claude hit its usage limit.{when}", "Ask again then.", reply.error, "usage_limit")
+        elif reply.error:
             message |= _broke("Claude couldn't answer.", "Ask again in a moment.", reply.error)
         return message
 
-    def _start_helper(self, id: str, chat_id: str) -> claude.Helper:
+    def _start_helper(self, id: str, chat_id: str, resume: bool = True) -> claude.Helper:
         cli = self._cli()
         if not cli:
             raise _NoClaude()
@@ -245,7 +286,7 @@ class Chats:
         prompt = self._room / f"{chat_id}.md"
         self._room.mkdir(parents=True, exist_ok=True)
         prompt.write_text(system_prompt(episode, transcript))
-        return claude.Helper(cli, self._room, prompt, resume=chat["session_id"])
+        return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None)
 
     # ── files ──
 
@@ -298,5 +339,13 @@ class _NoClaude(Exception):
     pass
 
 
-def _broke(message: str, advice: str, details: str) -> dict:
-    return {"role": "ai", "text": "", "at": _now(), "error": {"message": message, "advice": advice, "details": details}}
+def _broke(message: str, advice: str, details: str, kind: str | None = None) -> dict:
+    error = {"message": message, "advice": advice, "details": details} | ({"kind": kind} if kind else {})
+    return {"role": "ai", "text": "", "at": _now(), "error": error}
+
+
+def _reset_time(when: float) -> str:
+    """"4 pm", "4:30 pm", or "4 pm on Friday" if not today."""
+    at = datetime.fromtimestamp(when).astimezone()
+    out = f"{at.hour % 12 or 12}{f':{at.minute:02d}' if at.minute else ''} {'am' if at.hour < 12 else 'pm'}"
+    return out if at.date() == datetime.now().astimezone().date() else f"{out} on {at:%A}"

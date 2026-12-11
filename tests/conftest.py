@@ -144,13 +144,17 @@ def missing_thumbnails() -> set[str]:
 
 
 class FakeMac:
-    """Stands in for the Mac's Trash, its keep-awake switch and the internet."""
+    """Stands in for the Mac's Trash, its keep-awake switch, the internet and Terminal."""
 
     def __init__(self, trash_dir) -> None:
         self.trash_dir = trash_dir
         self.awake = False
         self.awake_log: list[bool] = []
         self.internet = True
+        self.terminal: list[str] = []  # commands run in a new Terminal window
+
+    def run_in_terminal(self, command: str) -> None:
+        self.terminal.append(command)
 
     def trash(self, path) -> None:
         self.trash_dir.mkdir(exist_ok=True)

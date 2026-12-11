@@ -1,6 +1,7 @@
 """The local web server: serves the prebuilt web app and the API."""
 
 import json
+import os
 import secrets
 import threading
 import time
@@ -17,7 +18,7 @@ from pod_convo import claude as claude_cli
 from pod_convo import settings
 from pod_convo import speakers
 from pod_convo import speech as speech_slot
-from pod_convo.chats import Chats, Locked, NotFound
+from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotFound
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
@@ -61,6 +62,10 @@ class Question(BaseModel):
     text: str
 
 
+class StopHow(BaseModel):
+    force: bool = False  # Force stop: kill the helper now
+
+
 class NewEpisode(BaseModel):
     link: str
     long_ok: bool = False  # the user already said "Add anyway" to a long Episode
@@ -96,7 +101,8 @@ def create_app(
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
         ]
     line = Line(library, steps, events, mac)
-    chats = Chats(library, events, settings_dir / "ai-room", cli=(lambda: claude) if claude else claude_cli.find)
+    chats = Chats(library, events, settings_dir / "ai-room", cli=(lambda: claude) if claude else claude_cli.find,
+                  idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)))
 
     def fetch_helper() -> None:
         try:
@@ -249,9 +255,21 @@ def create_app(
         return {"chat": chat_call(lambda: chats.ask(id, chat, question.text.strip()))}
 
     @app.post("/api/episodes/{id}/chats/{chat}/stop")
-    def stop_answer(id: str, chat: str) -> dict:
-        chat_call(lambda: chats.all(id))
-        chats.stop(id, chat)
+    def stop_answer(id: str, chat: str, how: StopHow | None = None) -> dict:
+        chat_call(lambda: chats.stop(id, chat, force=bool(how and how.force)) or {})
+        return {}
+
+    @app.get("/api/claude/sign-in")
+    def claude_signed_in() -> dict:
+        return {"signed_in": chats.signed_in()}
+
+    @app.post("/api/claude/sign-in")
+    def claude_sign_in() -> dict:
+        """Open macOS Terminal running the real `claude auth login`. Never our own login screen."""
+        command = chats.login_command()
+        if not command:
+            raise HTTPException(404, "Claude isn't installed")
+        mac.run_in_terminal(command)
         return {}
 
     @app.post("/api/code")

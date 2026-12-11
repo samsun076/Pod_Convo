@@ -326,6 +326,7 @@
   --shadow-paste-bad: 0 0 0 1.5px var(--red), var(--sh);
   --shadow-toast: 0 12px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
   --shadow-error: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
+  --shadow-wait: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); /* "Claude isn't signed in." */
   --blur-glass: 30px;
   --blur-glow: 90px;
   --shadow-ask: 0 0 0 1px var(--line2);
