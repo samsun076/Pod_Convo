@@ -33,6 +33,9 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | Event | Data | When |
 |---|---|---|
 | `hello` | `{}` | First thing on every new stream. |
+| `episode` | `<Episode card>` | An Episode was added or changed: status, step, % (each whole percent), error. |
+| `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
+| `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
 
 ### `GET /api/episodes`
 Every Episode in the library, newest added first. Found by **scanning folders** (`<Episode folder>/<Show>/<Episode>/episode.json`); there is no index file, so a copied-in Episode folder shows up.
@@ -49,12 +52,26 @@ An **Episode card**:
   "title": "Databricks CEO: AGI Is Already Here…",
   "show": "All-In Podcast",
   "duration": 3726,
-  "status": "in_line",
+  "status": "working",
+  "step": "audio",
+  "progress": 46,
+  "steps_done": [],
+  "error": null,
+  "can_cancel": true,
   "warning": null
 }
 ```
 
-`duration` is in seconds. `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
+- `duration` is in seconds.
+- `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet; carries on by itself) · `failed` · `ready` (every step there is so far is done).
+- `step`: the step it is on, or failed at: `audio` (Get the audio), then later `transcript`, `speakers`, `summary`. `null` before the first step.
+- `progress`: 0–100 while `working`, else `null`.
+- `steps_done`: the steps finished so far, in order. Saved in `episode.json`, so after a restart the Episode resumes from the next one.
+- `error`: when `failed`, `{ "message": "YouTube blocked the download.", "advice": "Wait a bit, then Retry.", "details": "<raw yt-dlp text>" }`, else `null`.
+- `can_cancel`: `true` until the Transcript is done.
+- `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
+
+Episodes are processed **one at a time, in paste order** (the line). Get the audio downloads `bestaudio[acodec=opus]/bestaudio` with no re-encode into the Episode folder as `audio.<ext>`. If it fails, the app updates yt-dlp and tries once more by itself; only then is the Episode `failed`.
 
 ### `POST /api/episodes`
 Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": false }`. Checks the link and fetches metadata only (the app's own yt-dlp, `--skip-download`), which takes a few seconds.
@@ -68,6 +85,25 @@ Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": 
 
 ### `GET /api/episodes/{id}`
 `{ "episode": <Episode card> }`, or `404`.
+
+### `POST /api/episodes/{id}/retry`
+Put a `failed` Episode back in line, **at the end**. It resumes from the step that failed.
+- `200` `{ "episode": <Episode card> }` (now `in_line`).
+- `409` if the Episode isn't `failed` (or doesn't exist).
+
+### `POST /api/episodes/{id}/cancel`
+Stop the Episode's work and move its whole folder to the macOS Trash. Only until the Transcript is done.
+- `200` `{}`. An `episode_removed` event follows.
+- `404` no such Episode. `409` its Transcript is done (`can_cancel` is `false`).
+
+### `GET /api/problems`
+App-wide problems, to show as a banner on every page until they go away.
+
+```json
+{ "problems": [ { "id": "ytdlp_update", "message": "Pod_Convo couldn't update its YouTube downloader.", "advice": "Downloads may fail until it can. It tries again by itself.", "details": "<raw text>" } ] }
+```
+
+Today the only one is a failed yt-dlp update. yt-dlp updates silently at start (at most once a day) and after every failed download; a later good update clears the problem.
 
 ### `GET /api/episodes/{id}/thumbnail.jpg`
 The Episode's saved thumbnail (`image/jpeg`), or `404`.

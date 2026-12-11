@@ -38,7 +38,12 @@ def card(episode: dict) -> dict:
         "title": episode["title"],
         "show": episode["show"],
         "duration": episode["duration"],
-        "status": episode["status"],
+        "status": episode["status"],  # in_line · working · waiting (for internet) · failed · ready
+        "step": episode.get("step"),  # the step it is on (or failed at): audio, …
+        "progress": episode.get("progress"),  # 0–100 while working, else null
+        "steps_done": episode.get("steps_done", []),
+        "error": episode.get("error"),  # {message, advice, details} when failed
+        "can_cancel": not episode.get("transcript_done", False),
         "warning": None if episode.get("english", True) else NOT_ENGLISH,
     }
 
@@ -81,14 +86,22 @@ class Library:
             "description": meta.get("description") or "",
             "chapters": meta.get("chapters") or [],
             "added": datetime.now(UTC).isoformat(timespec="seconds"),
+            "line_at": datetime.now(UTC).isoformat(timespec="microseconds"),  # place in line; Retry moves it
             "status": "in_line",
             "steps_done": [],
         }
         if thumbnail:
             (folder / "thumbnail.jpg").write_bytes(thumbnail)
         (folder / "episode.md").write_text(_markdown(episode))
-        (folder / "episode.json").write_text(json.dumps(episode, indent=2, ensure_ascii=False))
+        self.save(folder, episode)
         return episode
+
+    @staticmethod
+    def save(folder: Path, episode: dict) -> None:
+        """Write episode.json whole (via a temp file), so a scan never sees half of it."""
+        temp = folder / ".episode.json.tmp"
+        temp.write_text(json.dumps(episode, indent=2, ensure_ascii=False))
+        temp.replace(folder / "episode.json")
 
 
 def _clock(seconds: float) -> str:

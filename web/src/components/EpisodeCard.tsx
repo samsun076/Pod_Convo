@@ -1,11 +1,14 @@
-import { TriangleAlert } from 'lucide-react'
-import type { Episode } from '@/lib/api'
+import { RotateCw, TriangleAlert, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { retryEpisode, type Episode } from '@/lib/api'
 import { length, statusText } from '@/lib/format'
 import { openHub } from '@/lib/route'
+import { Progress } from './Progress'
 import { Thumbnail } from './Thumbnail'
 
-/** One Episode on Home: thumbnail, Show, title, length and status. */
-export function EpisodeCard({ episode }: { episode: Episode }) {
+/** One Episode on Home: thumbnail, Show, title, length and where it is (step and %, or what broke). */
+export function EpisodeCard({ episode, onChange }: { episode: Episode; onChange: (episode: Episode) => void }) {
+  const failed = episode.status === 'failed'
   return (
     <article
       aria-label={episode.title}
@@ -16,9 +19,35 @@ export function EpisodeCard({ episode }: { episode: Episode }) {
       <div className="flex min-w-0 flex-col gap-meta-gap">
         <div className="text-meta font-medium text-muted-foreground">{episode.show}</div>
         <h3 className="line-clamp-2 font-display text-card-title">{episode.title}</h3>
-        <div className="text-meta text-dim">
-          {length(episode.duration)} · {statusText(episode.status)}
-        </div>
+        {failed && episode.error ? (
+          <>
+            <div className="flex items-center gap-note-gap text-note text-destructive">
+              <TriangleAlert aria-hidden className="size-icon-sm shrink-0" />
+              {episode.error.message}
+            </div>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={async (event) => {
+                event.stopPropagation()
+                const retried = await retryEpisode(episode.id)
+                if (retried) onChange(retried)
+              }}
+              className="mt-meta-gap h-small-button-height self-start px-small-button-x"
+            >
+              <RotateCw aria-hidden className="size-icon-sm" />
+              Retry
+            </Button>
+          </>
+        ) : (
+          <div className="flex items-center gap-note-gap text-meta text-dim">
+            {episode.status === 'waiting' && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
+            {length(episode.duration)} · {statusText(episode)}
+          </div>
+        )}
+        {episode.status === 'working' && episode.progress !== null && (
+          <Progress value={episode.progress} className="mt-bar-top" />
+        )}
         {episode.warning && (
           <div className="flex items-center gap-note-gap text-meta text-amber">
             <TriangleAlert aria-hidden className="size-icon-sm shrink-0" />

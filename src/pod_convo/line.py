@@ -1,0 +1,231 @@
+"""The line: heavy Mac work runs one Episode at a time, in paste order.
+
+Each step's status is saved in episode.json, so after a crash or restart every Episode
+resumes from its last finished step. Later steps plug in as more `Step`s.
+"""
+
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from pod_convo.events import EventBus
+from pod_convo.library import Library, card
+
+RESCAN_SECONDS = 30  # also notice copied-in Episode folders now and then
+INTERNET_POLL_SECONDS = 2
+CANCEL_WAIT_SECONDS = 30
+
+
+class Cancelled(Exception):
+    """The step stopped because it was asked to (Cancel, or the server is stopping)."""
+
+
+class Offline(Exception):
+    """The step needs the internet and there is none. The line waits, then runs the step again."""
+
+
+class StepFailed(Exception):
+    """The step broke for good. The Episode turns red with Retry; the line moves on."""
+
+    def __init__(self, message: str, advice: str, details: str = "") -> None:
+        super().__init__(message)
+        self.error = {"message": message, "advice": advice, "details": details}
+
+
+@dataclass
+class Job:
+    """One step's view of one Episode."""
+
+    folder: Path
+    episode: dict  # the step may add keys; the line saves them when the step finishes
+    progress: Callable[[float], None]  # 0–100
+    cancelled: threading.Event
+
+    def stop_if_cancelled(self) -> None:
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+
+class Step:
+    """One step of the line. `run` raises StepFailed, Offline or Cancelled, or returns when done."""
+
+    id: str
+
+    def run(self, job: Job) -> None:
+        raise NotImplementedError
+
+
+class Mac(Protocol):
+    def trash(self, path: Path) -> None: ...
+    def keep_awake(self): ...  # a context manager
+    def online(self) -> bool: ...
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+class Line:
+    def __init__(self, library: Callable[[], Library], steps: list[Step], events: EventBus, mac: Mac) -> None:
+        self._library = library
+        self._steps = steps
+        self._events = events
+        self._mac = mac
+        self._lock = threading.Lock()  # guards every episode.json change and the current Episode
+        self._wake = threading.Event()
+        self._stopping = threading.Event()
+        self._current: str | None = None
+        self._cancel = threading.Event()
+        self._idle = threading.Event()  # set while no Episode is being worked on
+        self._idle.set()
+        self._cancelling: set[str] = set()
+        self._thread: threading.Thread | None = None
+
+    # ── control ──────────────────────────────────────────
+
+    def start(self, first: Callable[[], None] | None = None) -> None:
+        """Start working through the line in the background. `first` runs once before the first Episode."""
+        def run() -> None:
+            if first:
+                first()
+            self._loop()
+        self._thread = threading.Thread(target=run, name="line", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Stop the current step where it is. Its status stays saved, so the next start resumes it."""
+        self._stopping.set()
+        self._cancel.set()
+        self._wake.set()
+        if self._thread:
+            self._thread.join(timeout=10)
+
+    def wake(self) -> None:
+        """Something changed (an Episode was added or retried): look at the line again."""
+        self._wake.set()
+
+    def retry(self, id: str) -> dict | None:
+        """A failed Episode goes to the end of the line and resumes from the failed step. None if it can't."""
+        with self._lock:
+            found = self._library().find(id)
+            if not found or found[1]["status"] != "failed":
+                return None
+            folder, episode = found
+            episode.update(status="in_line", error=None, progress=None, line_at=now())
+            self._save(folder, episode)
+        self.wake()
+        return episode
+
+    def cancel(self, id: str) -> bool:
+        """Stop the Episode's work and move its folder to the Trash. False once its Transcript is done."""
+        with self._lock:
+            found = self._library().find(id)
+            if not found or found[1].get("transcript_done"):
+                return False
+            self._cancelling.add(id)
+            working_on_it = self._current == id
+            if working_on_it:
+                self._cancel.set()
+        try:
+            if working_on_it:
+                self._idle.wait(CANCEL_WAIT_SECONDS)
+            self._mac.trash(found[0])
+            self._events.publish("episode_removed", {"id": id})
+        finally:
+            with self._lock:
+                self._cancelling.discard(id)
+        return True
+
+    # ── the work ─────────────────────────────────────────
+
+    def _loop(self) -> None:
+        while not self._stopping.is_set():
+            picked = self._next()
+            if not picked:
+                self._wake.wait(RESCAN_SECONDS)
+                self._wake.clear()
+                continue
+            try:
+                self._process(*picked)
+            finally:
+                with self._lock:
+                    self._current = None
+                    self._idle.set()
+
+    def _next(self) -> tuple[Path, dict] | None:
+        """The Episode that was put in line first and still has steps to do."""
+        with self._lock:
+            waiting = [
+                (folder, episode) for folder, episode in self._library().episodes()
+                if episode["status"] != "failed"
+                and episode["id"] not in self._cancelling
+                and any(step.id not in episode.get("steps_done", []) for step in self._steps)
+            ]
+            if not waiting:
+                return None
+            folder, episode = min(waiting, key=lambda item: item[1].get("line_at") or item[1].get("added", ""))
+            self._current = episode["id"]
+            self._cancel = threading.Event()
+            self._idle.clear()
+            if self._stopping.is_set():
+                self._cancel.set()
+            return folder, episode
+
+    def _process(self, folder: Path, episode: dict) -> None:
+        cancelled = self._cancel
+        last = [None]
+
+        def progress(pct: float) -> None:
+            whole = max(0, min(100, int(pct)))
+            if whole != last[0]:
+                last[0] = whole
+                self._change(folder, episode, cancelled, progress=whole)
+
+        episode.setdefault("steps_done", [])
+        for step in self._steps:
+            if step.id in episode["steps_done"]:
+                continue
+            job = Job(folder, episode, progress, cancelled)
+            while True:
+                if not self._change(folder, episode, cancelled, status="working", step=step.id, progress=0, error=None):
+                    return
+                try:
+                    with self._mac.keep_awake():
+                        step.run(job)
+                    break
+                except Cancelled:
+                    return
+                except Offline:
+                    if not self._wait_for_internet(folder, episode, cancelled):
+                        return
+                except StepFailed as failed:
+                    self._change(folder, episode, cancelled, status="failed", progress=None, error=failed.error)
+                    return
+            episode["steps_done"].append(step.id)
+            if not self._change(folder, episode, cancelled):
+                return
+        self._change(folder, episode, cancelled, status="ready", step=None, progress=None)
+
+    def _wait_for_internet(self, folder: Path, episode: dict, cancelled: threading.Event) -> bool:
+        if not self._change(folder, episode, cancelled, status="waiting", progress=None):
+            return False
+        while not self._mac.online():
+            if cancelled.wait(INTERNET_POLL_SECONDS):
+                return False
+        return True
+
+    def _change(self, folder: Path, episode: dict, cancelled: threading.Event, **changes) -> bool:
+        """Save changes to the Episode and tell the web app. False (and nothing saved) once cancelled."""
+        with self._lock:
+            if cancelled.is_set():
+                return False
+            episode.update(changes)
+            self._save(folder, episode)
+        return True
+
+    def _save(self, folder: Path, episode: dict) -> None:
+        Library.save(folder, episode)
+        self._events.publish("episode", card(episode))

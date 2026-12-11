@@ -5,6 +5,7 @@ import { Thumbnail } from '@/components/Thumbnail'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { addEpisode, listEpisodes, type Episode } from '@/lib/api'
+import { onLive } from '@/lib/live'
 import { openHub } from '@/lib/route'
 import { cn } from '@/lib/utils'
 
@@ -29,6 +30,25 @@ export function Home() {
   useEffect(() => {
     refresh()
   }, [refresh])
+
+  // Live: a card changes in place (or appears, newest first); a cancelled one goes.
+  const upsert = useCallback(
+    (changed: Episode) =>
+      setEpisodes((all) =>
+        all.some((e) => e.id === changed.id) ? all.map((e) => (e.id === changed.id ? changed : e)) : [changed, ...all],
+      ),
+    [],
+  )
+  useEffect(() => {
+    const offChanged = onLive<Episode>('episode', upsert)
+    const offRemoved = onLive<{ id: string }>('episode_removed', ({ id }) =>
+      setEpisodes((all) => all.filter((e) => e.id !== id)),
+    )
+    return () => {
+      offChanged()
+      offRemoved()
+    }
+  }, [upsert])
 
   useEffect(() => {
     if (!toast) return
@@ -125,7 +145,7 @@ export function Home() {
           className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-card-min),1fr))] gap-cards-gap pb-hero-bottom"
         >
           {episodes.map((episode) => (
-            <EpisodeCard key={episode.id} episode={episode} />
+            <EpisodeCard key={episode.id} episode={episode} onChange={upsert} />
           ))}
         </section>
       )}

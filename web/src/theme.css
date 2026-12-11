@@ -150,6 +150,11 @@
   --text-hub-title--line-height: 1.08;
   --text-hub-title--letter-spacing: -0.03em;
   --text-hub-title--font-weight: 800;
+  --text-error-title: 17px; /* the Hub's error box heading */
+  --text-error-title--line-height: 1.35;
+  --text-error-title--font-weight: 700;
+  --text-details: 11.5px; /* raw error text under Show details */
+  --text-details--line-height: 1.5;
 
   /* radius */
   --radius-sm: calc(var(--radius) * 0.6);
@@ -187,6 +192,18 @@
   --spacing-small-button-x: 11px;
   --spacing-hub-top: 28px;
   --spacing-hub-gap: 16px;
+  --spacing-bar: 3px; /* progress bar height */
+  --spacing-bar-top: 7px;
+  --spacing-step-dot: 20px; /* the round mark beside each step in the Hub */
+  --spacing-step-x: 12px;
+  --spacing-step-y: 10px;
+  --spacing-step-gap: 10px;
+  --spacing-error-pad: 18px;
+  --spacing-error-gap: 14px;
+  --spacing-details-pad: 10px;
+  --spacing-banner-x: 18px;
+  --spacing-banner-y: 9px;
+  --spacing-banner-dot: 8px;
   --container-page: 1180px;
   --container-paste: 760px;
   --container-toast: 420px;
@@ -196,6 +213,7 @@
   --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
   --shadow-paste-bad: 0 0 0 1.5px var(--red), var(--sh);
   --shadow-toast: 0 12px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
+  --shadow-error: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
   --blur-glass: 30px;
 }
 

@@ -5,9 +5,26 @@ export function length(seconds: number): string {
   return h ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m`
 }
 
-const STATUS: Record<string, string> = { in_line: 'In line' }
+/** The steps as the user sees them (spec §6), in order: [id, name, while working]. */
+export const STEPS = [
+  ['audio', 'Get the audio', 'Getting the audio'],
+  ['transcript', 'Make the Transcript', 'Making the Transcript'],
+  ['speakers', 'Find who is speaking', 'Finding who is speaking'],
+  ['summary', 'Write the Summary', 'Writing the Summary'],
+] as const
 
-/** The words for an Episode's processing status. */
-export function statusText(status: string): string {
-  return STATUS[status] ?? status
+const STATUS: Record<string, string> = {
+  in_line: 'In line',
+  waiting: 'Waiting for internet…',
+  failed: "Didn't finish",
+  ready: 'Ready',
+}
+
+/** The words for where an Episode is: "Getting the audio · 46%", "In line"… */
+export function statusText(episode: { status: string; step: string | null; progress: number | null }): string {
+  if (episode.status === 'working') {
+    const doing = STEPS.find(([id]) => id === episode.step)?.[2] ?? 'Working'
+    return episode.progress === null ? doing : `${doing} · ${episode.progress}%`
+  }
+  return STATUS[episode.status] ?? episode.status
 }
