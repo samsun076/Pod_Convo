@@ -53,3 +53,10 @@ def test_every_web_app_dependency_is_credited():
     deps = json.loads((ROOT / "web/package.json").read_text())["dependencies"]
     missing = sorted(d for d in deps if not credited(d))
     assert missing == []
+
+
+def test_every_credited_python_package_names_its_licence():
+    rows = re.findall(r"^\| `([^`]+)` \| [^|]+ \|([^|]*)\|$", NOTICES, re.M)
+    assert rows
+    blank = sorted(name for name, licence in rows if licence.strip() in ("", "None"))
+    assert blank == []
