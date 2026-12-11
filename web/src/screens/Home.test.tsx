@@ -14,6 +14,11 @@ const episode = {
   show: 'All-In Podcast',
   duration: 3726,
   status: 'in_line',
+  step: null,
+  progress: null,
+  steps_done: [],
+  error: null,
+  can_cancel: true,
   warning: null,
 }
 

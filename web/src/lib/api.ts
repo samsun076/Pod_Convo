@@ -1,13 +1,25 @@
 /** The web app's one client for Episodes (see docs/api.md). */
 
+export type EpisodeError = { message: string; advice: string; details: string }
+
 export type Episode = {
   id: string
   title: string
   show: string
   duration: number
+  /** in_line · working · waiting (for internet) · failed · ready */
   status: string
+  /** The step it is on, or failed at: audio · transcript · speakers · summary */
+  step: string | null
+  progress: number | null
+  steps_done: string[]
+  error: EpisodeError | null
+  can_cancel: boolean
   warning: string | null
 }
+
+/** Something wrong with the whole app, shown as a banner on every page. */
+export type Problem = { id: string; message: string; advice: string; details: string }
 
 export type AddResult =
   | { kind: 'added'; episode: Episode }
@@ -46,3 +58,18 @@ export async function getEpisode(id: string): Promise<Episode | null> {
 }
 
 export const thumbnailUrl = (id: string) => `/api/episodes/${encodeURIComponent(id)}/thumbnail.jpg`
+
+export async function retryEpisode(id: string): Promise<Episode | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/retry`, { method: 'POST' })
+  return response.ok ? (await response.json()).episode : null
+}
+
+export async function cancelEpisode(id: string): Promise<boolean> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+  return response.ok
+}
+
+export async function listProblems(): Promise<Problem[]> {
+  const response = await fetch('/api/problems').catch(() => null)
+  return response?.ok ? (await response.json()).problems : []
+}

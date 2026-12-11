@@ -2,6 +2,7 @@
 
 import secrets
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -12,6 +13,10 @@ from pydantic import BaseModel
 from pod_convo import settings
 from pod_convo.events import EventBus
 from pod_convo.library import Library, card
+from pod_convo.line import Line, Mac, Step
+from pod_convo.mac import Mac as RealMac
+from pod_convo.steps import GetAudio
+from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -29,8 +34,30 @@ def create_app(
     port: int,
     settings_dir: Path = settings.DEFAULT_DIR,
     youtube: YouTube | None = None,
+    mac: Mac | None = None,
+    steps: list[Step] | None = None,
 ) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    """The app. `youtube`, `mac` and `steps` are the outer edges; tests pass fakes. `steps=[]` runs no line."""
+    youtube = youtube or YouTube()
+    mac = mac or RealMac()
+    events = EventBus()
+    updates = Updates(youtube, settings_dir, events)
+
+    def library() -> Library:
+        return Library(settings.episode_folder(settings_dir))
+
+    if steps is None:
+        steps = [GetAudio(youtube, updates, mac.online)]
+    line = Line(library, steps, events, mac)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if steps:
+            line.start(first=updates.daily)
+        yield
+        line.stop()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     own_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     own_origins = {f"http://{host}" for host in own_hosts}
 
@@ -55,21 +82,17 @@ def create_app(
             return refused()
         return await call_next(request)
 
-    app.state.events = EventBus()
+    app.state.events = events
 
     @app.get("/api/events")
-    async def events() -> StreamingResponse:
+    async def event_stream() -> StreamingResponse:
         return StreamingResponse(
             app.state.events.stream(),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
 
-    youtube = youtube or YouTube()
     adding = threading.Lock()  # one add at a time, so the same link never makes two folders
-
-    def library() -> Library:
-        return Library(settings.episode_folder(settings_dir))
 
     @app.get("/api/episodes")
     def list_episodes() -> dict:
@@ -95,6 +118,8 @@ def create_app(
             if found:
                 return JSONResponse({"episode": card(found[1]), "already": True})
             episode = library().add(meta, thumbnail)
+        events.publish("episode", card(episode))
+        line.wake()
         return JSONResponse({"episode": card(episode)}, status_code=201)
 
     @app.get("/api/episodes/{id}")
@@ -103,6 +128,25 @@ def create_app(
         if not found:
             raise HTTPException(404, "No such Episode")
         return {"episode": card(found[1])}
+
+    @app.post("/api/episodes/{id}/retry")
+    def retry(id: str) -> dict:
+        episode = line.retry(id)
+        if not episode:
+            raise HTTPException(409, "Only a failed Episode can be retried")
+        return {"episode": card(episode)}
+
+    @app.post("/api/episodes/{id}/cancel")
+    def cancel(id: str) -> dict:
+        if not library().find(id):
+            raise HTTPException(404, "No such Episode")
+        if not line.cancel(id):
+            raise HTTPException(409, "The Transcript is done, so it can't be cancelled")
+        return {}
+
+    @app.get("/api/problems")
+    def problems() -> dict:
+        return {"problems": updates.problems()}
 
     @app.get("/api/episodes/{id}/thumbnail.jpg")
     def thumbnail(id: str) -> FileResponse:

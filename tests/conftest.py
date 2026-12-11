@@ -1,9 +1,12 @@
 import json
+import shutil
 import socket
 import subprocess
 import threading
 import time
 import urllib.error
+from contextlib import contextmanager
+from pathlib import Path
 
 import httpx
 import pytest
@@ -51,6 +54,8 @@ class FakeYtDlp:
     def __init__(self) -> None:
         self.answers: dict[str, dict | str] = {}
         self.calls: list[list[str]] = []
+        self.downloads, self.held, self.downloaded, self.download_args = {}, set(), [], []
+        self.updates, self.update_error = 0, None
 
     def __call__(self, args: list[str]) -> subprocess.CompletedProcess:
         self.calls.append(args)
@@ -61,6 +66,37 @@ class FakeYtDlp:
         if isinstance(answer, str):
             return subprocess.CompletedProcess(args, 1, "", answer)
         return subprocess.CompletedProcess(args, 0, json.dumps(answer), "")
+
+    # Downloads. Each video id gets a list of outcomes, one per try: None = works, a string = yt-dlp's error.
+    downloads: dict[str, list[str | None]]
+    held: set[str]  # downloads that hang mid-way until stopped (cancel, or the server stops)
+    downloaded: list[str]  # video ids, one per download try
+    updates: int
+    update_error: str | None  # set it and `yt-dlp` updates fail with this text
+
+    def stream(self, args, on_line, cancelled) -> subprocess.CompletedProcess:
+        id = args[-1].split("v=")[-1]
+        self.downloaded.append(id)
+        self.download_args.append(args)
+        folder = Path(args[args.index("-P") + 1])
+        on_line("[progress] 25/100")
+        if id in self.held:
+            on_line("[progress] 50/100")
+            cancelled.wait(10)
+            return subprocess.CompletedProcess(args, -9, "", "")
+        outcomes = self.downloads.get(id) or [None]
+        outcome = outcomes.pop(0) if len(outcomes) > 1 else outcomes[0]
+        if outcome is not None:
+            return subprocess.CompletedProcess(args, 1, "", outcome)
+        on_line("[progress] 100/100")
+        (folder / "audio.webm").write_bytes(b"opus audio")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def update(self) -> subprocess.CompletedProcess:
+        self.updates += 1
+        if self.update_error:
+            return subprocess.CompletedProcess([], 1, "", self.update_error)
+        return subprocess.CompletedProcess([], 0, "", "")
 
 
 @pytest.fixture
@@ -81,28 +117,89 @@ def missing_thumbnails() -> set[str]:
     return set()
 
 
+class FakeMac:
+    """Stands in for the Mac's Trash, its keep-awake switch and the internet."""
+
+    def __init__(self, trash_dir) -> None:
+        self.trash_dir = trash_dir
+        self.awake = False
+        self.awake_log: list[bool] = []
+        self.internet = True
+
+    def trash(self, path) -> None:
+        self.trash_dir.mkdir(exist_ok=True)
+        shutil.move(path, self.trash_dir / path.name)
+
+    @contextmanager
+    def keep_awake(self):
+        self.awake = True
+        self.awake_log.append(True)
+        try:
+            yield
+        finally:
+            self.awake = False
+            self.awake_log.append(False)
+
+    def online(self) -> bool:
+        return self.internet
+
+
 @pytest.fixture
-def server(tmp_path, ytdlp, episode_folder, missing_thumbnails):
-    """A real Pod_Convo server on 127.0.0.1, with a temp settings folder and a fake YouTube."""
-    settings_dir = tmp_path / "Application Support"
-    settings_dir.mkdir()
-    (settings_dir / "settings.json").write_text(json.dumps({"episode_folder": str(episode_folder)}))
+def mac(tmp_path) -> FakeMac:
+    return FakeMac(tmp_path / "Trash")
+
+
+@pytest.fixture
+def steps() -> list | None:
+    """The line's steps. [] (the default here): no line runs, Episodes just wait In line. None: the real steps."""
+    return []
+
+
+@pytest.fixture
+def settings_dir(tmp_path, episode_folder):
+    folder = tmp_path / "Application Support"
+    folder.mkdir()
+    (folder / "settings.json").write_text(json.dumps({"episode_folder": str(episode_folder)}))
+    return folder
+
+
+@pytest.fixture
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps):
+    """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube and Mac). `start.stop()` stops it."""
+    running = []
+
     def download(url: str) -> bytes:
         if url in missing_thumbnails:
             raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
         return b"\xff\xd8 jpeg from " + url.encode()
 
-    youtube = YouTube(run=ytdlp, download=download)
-    port = _free_port()
-    app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube)
-    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    while not srv.started:
-        time.sleep(0.01)
-    yield app, f"http://127.0.0.1:{port}"
-    srv.should_exit = True
-    thread.join(timeout=5)
+    def start(steps=steps):
+        youtube = YouTube(run=ytdlp, download=download, stream=ytdlp.stream, update=ytdlp.update)
+        port = _free_port()
+        app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps)
+        srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        thread = threading.Thread(target=srv.run, daemon=True)
+        thread.start()
+        while not srv.started:
+            time.sleep(0.01)
+        running.append((srv, thread))
+        return app, f"http://127.0.0.1:{port}"
+
+    def stop():
+        srv, thread = running.pop()
+        srv.should_exit = True
+        thread.join(timeout=5)
+
+    start.stop = stop
+    yield start
+    while running:
+        stop()
+
+
+@pytest.fixture
+def server(start_server):
+    """A real Pod_Convo server on 127.0.0.1, with a temp settings folder and a fake YouTube."""
+    return start_server()
 
 
 @pytest.fixture
