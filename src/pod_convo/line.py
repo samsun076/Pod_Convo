@@ -29,6 +29,18 @@ class Offline(Exception):
     """The step needs the internet and there is none. The line waits, then runs the step again."""
 
 
+class WaitForModels(Exception):
+    """The step needs the models and they aren't all downloaded yet. The line waits ("Waiting for models…"), then runs
+    the step again once `ready()`."""
+
+    def __init__(self, ready: Callable[[], bool]) -> None:
+        super().__init__("Waiting for models")
+        self.ready = ready
+
+
+WAITING_FOR_MODELS = "Waiting for models…"
+
+
 class WaitForAI(Exception):
     """An AI step can't run yet: no AI, signed out, or at its usage limit. The Episode waits (the line moves on) and
     carries on by itself once its step says it can (`Step.ready_again`)."""
@@ -243,7 +255,10 @@ class Line:
                 except Cancelled:
                     return
                 except Offline:
-                    if not self._wait_for_internet(folder, episode, cancelled):
+                    if not self._wait_until(self._mac.online, folder, episode, cancelled):
+                        return
+                except WaitForModels as waiting:
+                    if not self._wait_until(waiting.ready, folder, episode, cancelled, WAITING_FOR_MODELS):
                         return
                 except WaitForAI as waiting:
                     self._change(folder, episode, cancelled, status="waiting_ai", progress=None, note=None,
@@ -275,10 +290,12 @@ class Line:
                     found[1].update(status="in_line", waiting_for_ai=None)
                     self._save(*found)
 
-    def _wait_for_internet(self, folder: Path, episode: dict, cancelled: threading.Event) -> bool:
-        if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=None):
+    def _wait_until(self, ready: Callable[[], bool], folder: Path, episode: dict, cancelled: threading.Event,
+                    note: str | None = None) -> bool:
+        """Status "waiting" (for the internet, or with `note` for what else) until `ready()`. False if cancelled."""
+        if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=note):
             return False
-        while not self._mac.online():
+        while not ready():
             if cancelled.wait(INTERNET_POLL_SECONDS):
                 return False
         return True

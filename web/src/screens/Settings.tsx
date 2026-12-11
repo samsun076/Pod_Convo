@@ -9,15 +9,18 @@ import {
   getSettings,
   getSummaryPrompt,
   moveEpisodeFolder,
+  retryModels,
   openLogFolder,
   quitApp,
   resetSummaryPrompt,
   saveSummaryPrompt,
   type BestModel,
+  type ModelsState,
   type Settings as SettingsData,
   type SettingsAI,
   type SettingsChange,
 } from '@/lib/api'
+import { about, size } from '@/lib/format'
 import { onLive } from '@/lib/live'
 import { openHome } from '@/lib/route'
 import { useSignIn } from '@/lib/signin'
@@ -44,6 +47,7 @@ export function Settings() {
     () => onLive<BestModel>('best_model', (best) => setSettings((now) => now && { ...now, best_model: best })),
     [],
   )
+  useEffect(() => onLive<ModelsState>('models', (models) => setSettings((now) => now && { ...now, models_download: models })), [])
 
   const change = useCallback(async (wanted: SettingsChange) => {
     setSettings((now) => now && { ...now, ...wanted, ...(wanted.models && { ais: withModels(now.ais, wanted.models) }) })
@@ -208,7 +212,43 @@ function AISection({ settings, change }: { settings: SettingsData; change: (want
       {settings.ais.map((ai) => (
         <AIRow key={ai.id} ai={ai} change={change} />
       ))}
+      <ModelsRow models={settings.models_download} />
     </>
+  )
+}
+
+/** The models every Episode needs, as on the Setup page (spec §4: "the same status lives in Settings › AI"). */
+function ModelsRow({ models }: { models: ModelsState }) {
+  if (models.state === 'ready') {
+    return <Row title="Models" small="Speech-to-text and speaker labels are ready."><Status tone="ready">Downloaded</Status></Row>
+  }
+  if (models.state === 'failed') {
+    return (
+      <Row title="Models" small={
+        <span role="alert" className="block text-destructive">
+          The models didn’t download. Check your internet, then Retry.
+          <ErrorDetails details={models.error ?? ''} />
+        </span>
+      }>
+        <Button size="sm" variant="ghost" onClick={() => void retryModels()} className="h-small-button-height bg-card2 px-small-button-x">
+          <RotateCcw aria-hidden className="size-icon-sm" />
+          Retry
+        </Button>
+      </Row>
+    )
+  }
+  const left = models.seconds_left === null ? '' : ` · about ${about(models.seconds_left)}`
+  return (
+    <Row title="Models" small={
+      <span role="status" className="block">
+        Downloading speech-to-text and speaker labels · {size(models.bytes_done)} of {size(models.bytes_total)}{left}
+        <span className="mt-bar-top block h-bar overflow-hidden rounded-pill bg-card2">
+          <span className="block h-full bg-primary" style={{ width: `${models.percent}%` }} />
+        </span>
+      </span>
+    }>
+      <Status tone="off">{models.percent}%</Status>
+    </Row>
   )
 }
 

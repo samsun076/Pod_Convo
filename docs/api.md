@@ -43,6 +43,7 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words (without its closing list of moments). |
 | `kept` | `{ "episode": "<video id>", "kept": [ <Kept answer>, … ] }` | An answer was kept or let go, or Speaker names changed. The full list, newest first. |
 | `best_model` | `<Best model>` (see `GET /api/settings`) | The Best Transcript model's download moved on, finished or failed. |
+| `models` | `<Models>` (see `GET /api/setup`) | The models download moved on, finished or failed. |
 | `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript (a merge changes its lines too) and the Summary again. Each Chat of the Episode also comes again as a `chat` event. |
 
 Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
@@ -77,10 +78,10 @@ An **Episode card**:
 ```
 
 - `duration` is in seconds.
-- `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet; carries on by itself) · `waiting_ai` (Speaker names or the Summary wait for an AI; carries on by itself) · `failed` · `ready` (every step is done).
+- `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet, or with `note` "Waiting for models…" for the models; carries on by itself) · `waiting_ai` (Speaker names or the Summary wait for an AI; carries on by itself) · `failed` · `ready` (every step is done).
 - `step`: the step it is on, failed at or waits at: `audio` (Get the audio), then `transcript`, `speakers`, `names` (guessing Speaker names, behind the scenes), `summary`. `null` before the first step.
 - `progress`: 0–100 while `working`, else `null`.
-- `note`: while `working`, words to show instead of the step's own, else `null`. Today only `"Downloading the speech model"` (first use of a speech-to-text model; `progress` is then the download's %).
+- `note`: while `working`, words to show instead of the step's own, else `null`. Today only `"Downloading the speech model"` (first use of a speech-to-text model; `progress` is then the download's %). While `waiting`: `"Waiting for models…"` (Make the Transcript and Find who is speaking wait until the models are all downloaded; see `GET /api/setup`), or `null` (waiting for internet).
 - `steps_done`: the steps finished so far, in order. Saved in `episode.json`, so after a restart the Episode resumes from the next one.
 - `error`: when `failed`, `{ "message": "YouTube blocked the download.", "advice": "Wait a bit, then Retry.", "details": "<raw yt-dlp text>" }`, else `null`.
 - `waiting_for_ai`: when `waiting_ai`, `{ "reason": "no_ai" | "signed_out" | "usage_limit", "details": "<the CLI's own words>", "resets_at": <Unix seconds> | null, "since": <Unix seconds>, "ai": "claude" | "codex" | null }`, else `null`. `no_ai`: the Default AI isn't installed (no AI set up). `ai`: the AI it waits for. `resets_at`: when a usage limit lifts, if the CLI said.
@@ -356,7 +357,31 @@ App-wide problems, to show as a banner on every page until they go away.
 { "problems": [ { "id": "ytdlp_update", "message": "Pod_Convo couldn't update its YouTube downloader.", "advice": "Downloads may fail until it can. It tries again by itself.", "details": "<raw text>" } ] }
 ```
 
-Today the only one is a failed yt-dlp update. yt-dlp updates silently at start (at most once a day, or always if the last update failed) and after every failed download. A failed update is saved in `settings.json`, so the problem stays across restarts until a good update clears it.
+`id` is `ytdlp_update` (a failed yt-dlp update) or `models` (the model download failed after 3 retries; the web app shows **Retry**, which is `POST /api/models/retry`). yt-dlp updates silently at start (at most once a day, or always if the last update failed) and after every failed download. A failed update is saved in `settings.json`, so the problem stays across restarts until a good update clears it.
+
+### Setup (spec §4)
+
+#### `GET /api/setup`
+The Setup page, shown before Home on the first open only. Asking again is **Check again**: if an AI CLI is found now, Episodes waiting for an AI carry on.
+```json
+{
+  "show": true,
+  "models": { "state": "downloading", "percent": 47, "bytes_done": 529000000, "bytes_total": 1125636154,
+              "seconds_left": 130, "error": null },
+  "ais": [ { "id": "claude", "name": "Claude", "installed": true }, { "id": "codex", "name": "Codex", "installed": false } ],
+  "install_command": "curl -fsSL https://claude.ai/install.sh | bash"
+}
+```
+- `show`: `true` until `POST /api/setup/seen`.
+- `models` (also `<Models>` in the `models` event and `GET /api/settings`): the models every Episode needs: Cohere Transcribe 2 Nano, the speaker-label helper and its model (Nemotron 3; the helper silently uses community-1 when Nemotron 3 is gated). They start downloading when the server starts, whenever they aren't all here yet (each download resumes; parts already here are quick). `state`: `downloading` · `ready` · `failed` (after 3 retries; `error`: why; a `models` problem shows too). `seconds_left`: a rough guess, or `null`. `settings.json` keeps `models_ready: true` once they are all here.
+- `ais`: the AI CLIs looked for. Sign-in is checked with `GET /api/{ai}/sign-in`.
+- `install_command`: the official one-line install, shown with **Copy** when no AI CLI is found. The app never runs it.
+
+#### `POST /api/setup/seen`
+The Setup page was shown; it never comes back. `200 {}`.
+
+#### `POST /api/models/retry`
+Retry after the models download failed (does nothing while downloading or once ready). `200 { "models": <Models> }`.
 
 ### Settings
 
@@ -376,6 +401,7 @@ Settings (spec §11) save as soon as they change, in `settings.json` in the sett
   ],
   "transcript_quality": "fast",
   "best_model": { "state": "missing", "percent": null, "error": null },
+  "models_download": <Models>,
   "look": "system",
   "episode_folder": "/Users/you/Pod_Convo",
   "episodes": 12,
@@ -384,7 +410,8 @@ Settings (spec §11) save as soon as they change, in `settings.json` in the sett
 ```
 - `ais`: all four AIs (spec §8), in this order. `set_up`: usable now (today Claude when `claude` is found, Codex when `codex` is). `default_ai` as in `GET /api/ais` (`null`: none set up).
 - `model`: the Model picked for that AI. "Recommended" passes no model, so the AI uses its own default. For Claude the others go to `claude --model <id>` for every new helper (Chats, Recaps, Speaker names, Summaries).
-- `best_model`: the Best Transcript model (4.3 GB). `state`: `missing` · `downloading` (`percent` 0–100) · `ready` · `failed` (`error`: why).
+- `best_model`: the Best Transcript model (4.3 GB). `state`: `missing` · `downloading` (`percent` 0–100) · `ready` · `failed` (`error`: why). Picked but not all here when the server starts (it stopped mid-download): the download carries on by itself.
+- `models_download`: the models every Episode needs, as `models` in `GET /api/setup`.
 - `episodes`: how many Episodes are in the Episode folder.
 
 #### `PATCH /api/settings`

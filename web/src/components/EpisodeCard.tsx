@@ -41,7 +41,7 @@ export function EpisodeCard({ episode, onChange }: { episode: Episode; onChange:
           </>
         ) : (
           <div className="flex items-center gap-note-gap text-meta text-dim">
-            {episode.status === 'waiting' && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
+            {episode.status === 'waiting' && !episode.note && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
             {length(episode.duration)} · {statusText(episode)}
           </div>
         )}

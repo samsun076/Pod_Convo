@@ -230,6 +230,13 @@
   --text-settings-small: 12.5px; /* the grey line under a row's name */
   --text-prompt: 12.5px; /* the Summary prompt box, mono */
   --text-prompt--line-height: 1.6;
+  /* the Setup page */
+  --text-setup-title: 38px; /* "Let’s get you set up." */
+  --text-setup-title--line-height: 1.1;
+  --text-setup-title--letter-spacing: -0.025em;
+  --text-setup-title--font-weight: 800;
+  --text-setup-lead: 14.5px;
+  --text-cmd: 12px; /* the install command, mono */
   --text-stopped: 26px; /* "Pod_Convo stopped." */
   --text-stopped--letter-spacing: -0.025em;
   --text-stopped--font-weight: 800;
@@ -427,6 +434,25 @@
   --spacing-prompt-y: 12px;
   --spacing-prompt-height: 320px; /* the Summary prompt box */
   --spacing-folder-input: 360px;
+  /* the Setup page */
+  --container-setup: 560px;
+  --radius-setup: 28px;
+  --spacing-setup-pad: 34px;
+  --spacing-setup-page: 30px;
+  --spacing-setup-title: 6px;
+  --spacing-setup-lead: 24px;
+  --spacing-setup-rows: 10px;
+  --spacing-setup-row: 16px;
+  --spacing-setup-row-gap: 14px;
+  --spacing-setup-mark: 30px;
+  --spacing-setup-mark-col: 34px;
+  --spacing-setup-go: 22px;
+  --spacing-setup-go-gap: 14px;
+  --spacing-cmd-x: 10px;
+  --spacing-cmd-y: 7px;
+  --spacing-collage-gap: 14px;
+  --spacing-setup-glow: 640px;
+  --radius-cmd: 8px;
   /* the Stopped page */
   --spacing-stopped-icon: 56px;
   --spacing-stopped-note: 6px;
@@ -452,6 +478,25 @@
   --shadow-starter-hover: inset 0 0 0 1px var(--accent);
   --shadow-tip: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
   --shadow-seg-on: 0 1px 2px rgba(0, 0, 0, 0.15); /* the picked part of System / Light / Dark */
+  --shadow-setup: 0 0 0 1px var(--line2), var(--sh); /* the Setup page's glass card */
+  --blur-setup: 40px;
+}
+
+/* Setup: the collage of the library's thumbnails behind the glass card (spec §13), tilted and faded. */
+@utility setup-collage {
+  transform: rotate(-6deg) scale(1.25);
+  opacity: 0.5;
+  filter: saturate(1.2);
+}
+:root:not(.dark) .setup-collage {
+  opacity: 0.35;
+}
+/* …fading into the page towards the edges. With no Episodes yet: a soft accent glow instead. */
+@utility setup-fade {
+  background: radial-gradient(circle, transparent, var(--bg) 70%);
+}
+@utility setup-glow {
+  background: radial-gradient(closest-side, var(--soft), transparent);
 }
 
 /* The logo's square: the orange accent fading to amber, as in the mockup. */

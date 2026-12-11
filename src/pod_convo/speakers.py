@@ -17,6 +17,8 @@ import tarfile
 import tempfile
 import threading
 import urllib.request
+import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,6 +91,43 @@ def _helper(settings_dir: Path, release: Release) -> Path:
         if old.name != release.version and not old.name.startswith("."):
             shutil.rmtree(old, ignore_errors=True)
     return path
+
+
+MODELS_BYTES = 202_000_000  # about what Nemotron 3 is on disk; community-1 is ~21 MB more if it is used
+NO_SPEECH = "noSpeechDetected"  # what community-1 says about silence (its models are here by then)
+
+
+def fetch_models(settings_dir: Path, progress: Callable[[float], None], release: Release | None = None) -> None:
+    """Download the helper's model now (Setup): the helper run once on a few seconds of silence, which makes it
+    download what it needs (Nemotron 3, or community-1 if Nemotron 3 is gated). Progress is the models folder's size.
+    Raises HelperDownloadFailed or EngineFailed."""
+    helper_path = helper(settings_dir, release)
+    models_dir = settings_dir / "models" / "fluidaudio"
+    work = Path(tempfile.mkdtemp(prefix=".warm-up-", dir=settings_dir))
+    quiet, out = work / "quiet.wav", work / "out.json"
+    with wave.open(str(quiet), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(16_000)
+        file.writeframes(b"\0\0" * 16_000 * 3)
+    done = threading.Event()
+
+    def watch() -> None:
+        while not done.wait(0.5):
+            have = sum(p.stat().st_size for p in models_dir.rglob("*") if p.is_file()) if models_dir.exists() else 0
+            progress(min(99, 100 * have / MODELS_BYTES))
+
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        env = {k: v for k, v in os.environ.items() if k not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN")}
+        run = subprocess.run([helper_path, quiet, "--model", "nemotron", "--models-dir", models_dir, "--out", out],
+                             capture_output=True, text=True, env=env)
+        if run.returncode != 0 and NO_SPEECH not in run.stderr:
+            raise failed(run.stderr, run.returncode)
+    finally:
+        done.set()
+        shutil.rmtree(work, ignore_errors=True)
+    progress(100)
 
 
 def engines(settings_dir: Path) -> tuple["HelperEngine", "HelperEngine"]:

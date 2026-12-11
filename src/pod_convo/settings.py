@@ -1,6 +1,7 @@
 """settings.json: everything small. Lives in ~/Library/Application Support/Pod_Convo/."""
 
 import json
+import threading
 from pathlib import Path
 
 DEFAULT_DIR = Path.home() / "Library" / "Application Support" / "Pod_Convo"
@@ -25,12 +26,16 @@ def read(settings_dir: Path) -> dict:
     return settings if isinstance(settings, dict) else {}
 
 
+_saving = threading.Lock()  # background downloads and requests may save at once
+
+
 def save(settings_dir: Path, **changes) -> None:
     """Change some keys in settings.json, keeping the rest."""
-    settings_dir.mkdir(parents=True, exist_ok=True)
-    temp = settings_dir / ".settings.json.tmp"
-    temp.write_text(json.dumps(read(settings_dir) | changes, indent=2))
-    temp.replace(settings_dir / "settings.json")
+    with _saving:
+        settings_dir.mkdir(parents=True, exist_ok=True)
+        temp = settings_dir / ".settings.json.tmp"
+        temp.write_text(json.dumps(read(settings_dir) | changes, indent=2))
+        temp.replace(settings_dir / "settings.json")
 
 
 LOOKS = ("system", "light", "dark")  # Settings › Look
