@@ -1,15 +1,35 @@
-import { useState, type ReactNode } from 'react'
+import { ChevronDown, RotateCw } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TimeChip } from '@/components/TimeChip'
-import type { Summary } from '@/lib/api'
-import { clock, day } from '@/lib/format'
+import { Button } from '@/components/ui/button'
+import type { OlderSummary, Summary } from '@/lib/api'
+import { clock, day, writtenAt } from '@/lib/format'
 import type { Player } from '@/lib/player'
 
 const AI_NAMES: Record<string, string> = { claude: 'Claude' }
 const MENTIONED_SHOWN = 8 // the top ones; the rest behind Show more…
 const MENTIONED_ALL_UP_TO = 10 // …unless there are only this many
 
-/** The 6 parts of an Episode's Summary (spec §6.6). Every ▶ plays that moment. */
-export function SummaryView({ summary, player }: { summary: Summary; player: Player }) {
+/** The 6 parts of an Episode's Summary (spec §6.6). Every ▶ plays that moment. Under them: **Rewrite** (only once
+ * the Episode is ready; `rewriting` while it is being written again) and **Older versions**, which makes the one
+ * picked the current Summary. */
+export function SummaryView({
+  summary,
+  player,
+  older,
+  canRewrite,
+  rewriting,
+  onRewrite,
+  onPick,
+}: {
+  summary: Summary
+  player: Player
+  older: OlderSummary[]
+  canRewrite: boolean
+  rewriting: boolean
+  onRewrite: () => void
+  onPick: (version: string) => void
+}) {
   return (
     <div className="flex flex-col gap-summary-gap">
       <Part title="Theme">
@@ -89,10 +109,89 @@ export function SummaryView({ summary, player }: { summary: Summary; player: Pla
           ))}
         </div>
       </Part>
-      <footer className="border-t border-border pt-kp-y text-meta text-muted-foreground">
+      <footer className="flex flex-wrap items-center gap-note-gap border-t border-border pt-kp-y text-meta text-muted-foreground">
         Written by {AI_NAMES[summary.ai] ?? summary.ai} · {day(summary.written.slice(0, 10)).replace(/, \d+$/, '')}
+        <span className="ml-auto flex gap-acts-gap">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!canRewrite}
+            onClick={onRewrite}
+            className="h-small-button-height px-small-button-x"
+          >
+            <RotateCw aria-hidden className={rewriting ? 'size-icon-sm animate-spin' : 'size-icon-sm'} />
+            {rewriting ? 'Rewriting…' : 'Rewrite'}
+          </Button>
+          {older.length > 0 && <OlderVersions older={older} disabled={!canRewrite} onPick={onPick} />}
+        </span>
       </footer>
     </div>
+  )
+}
+
+/** "Older versions · 2": a menu of the other versions (when written, and its Theme). Picking one makes it current. */
+function OlderVersions({
+  older,
+  disabled,
+  onPick,
+}: {
+  older: OlderSummary[]
+  disabled: boolean
+  onPick: (version: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (event: Event) => !box.current?.contains(event.target as Node) && setOpen(false)
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  return (
+    <span ref={box} className="relative">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="h-small-button-height px-small-button-x"
+      >
+        Older versions · {older.length}
+        <ChevronDown aria-hidden className="size-icon-sm" />
+      </Button>
+      {open && (
+        <ul
+          role="menu"
+          aria-label="Older versions"
+          className="absolute right-0 bottom-full z-50 mb-tip-edge w-tip-width rounded-lg bg-popover p-menu-pad text-popover-foreground shadow-tip"
+        >
+          {older.map((version) => (
+            <li key={version.version} role="none">
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  onPick(version.version)
+                }}
+                className="block w-full rounded-md px-menu-item-x py-menu-item-y text-left hover:bg-card2"
+              >
+                <span className="block text-meta text-muted-foreground">
+                  {writtenAt(version.written)} · {AI_NAMES[version.ai] ?? version.ai}
+                </span>
+                <span className="line-clamp-2 text-tip">{version.theme}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   )
 }
 

@@ -13,6 +13,7 @@ import {
   getEpisode,
   nameSpeakers,
   retryEpisode,
+  rewriteSummary,
   thumbnailUrl,
   type AIWait,
   type Episode,
@@ -42,7 +43,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const [tab, setTab] = useState<Tab>('Summary')
   const player = usePlayer(id)
   const [transcript, reloadTranscript] = useTranscript(episode)
-  const summary = useSummary(episode)
+  const { summary, older, pick } = useSummary(episode)
   const [editing, setEditing] = useState(false)
   const divider = useDivider()
   const kept = useKept(id)
@@ -183,7 +184,24 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
               <div role="tabpanel" aria-label={tab} className="min-h-0 flex-1 overflow-auto px-pane-x pt-pane-top pb-pane-bottom">
                 {tab === 'Summary' &&
                   (summary ? (
-                    <SummaryView summary={summary} player={player} />
+                    <div className="flex flex-col gap-section-gap">
+                      {/* A Rewrite that broke or waits for an AI; the current Summary stays on show meanwhile. */}
+                      {episode.step === 'summary' && episode.status === 'failed' && episode.error && (
+                        <ErrorBox episode={episode} onChange={setEpisode} />
+                      )}
+                      {episode.step === 'summary' && episode.status === 'waiting_ai' && episode.waiting_for_ai && (
+                        <WaitingBox wait={episode.waiting_for_ai} />
+                      )}
+                      <SummaryView
+                        summary={summary}
+                        player={player}
+                        older={older}
+                        canRewrite={episode.status === 'ready'}
+                        rewriting={episode.step === 'summary' && ['in_line', 'working', 'waiting'].includes(episode.status)}
+                        onRewrite={() => rewriteSummary(id).then((now) => now && setEpisode(now))}
+                        onPick={pick}
+                      />
+                    </div>
                   ) : (
                     <SummaryTab episode={episode} youtube={youtube} player={player} onChange={setEpisode} />
                   ))}
@@ -225,7 +243,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
           <span className="absolute inset-y-0 left-1/2 w-px bg-border group-hover:w-0.5 group-hover:bg-primary group-active:w-0.5 group-active:bg-primary" />
         </div>
         <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ChatPane id={id} open={transcript.done} player={player} kept={kept} />
+          <ChatPane id={id} open={transcript.done} player={player} kept={kept} starters={summary?.starters} />
         </section>
       </div>
     </div>

@@ -32,13 +32,18 @@ def good(**changes) -> dict:
     reply = {
         "theme": "AI goes wrong by a slow handover, not one dramatic moment.",
         "key_points": [{"text": "A takeover would look boring at first.", "at": "00:06:12"},
-                       {"text": "We hand AIs the keys step by step.", "at": "00:19:02"}],
+                       {"text": "We hand AIs the keys step by step.", "at": "00:19:02"},
+                       {"text": "No rule has to be broken.", "at": "00:06:12"},
+                       {"text": "Each step looks reasonable.", "at": "00:19:02"}],
         "topics": [{"at": "00:00:00", "title": "Intro", "gist": "How it starts."},
                    {"at": "00:18:40", "title": "The handover", "gist": "One reasonable step at a time."}],
         "guests": [{"speaker": "S2", "name": "Paul Christiano", "bio": "AI safety researcher."}],
         "mentioned": [{"name": "Alignment Research Center", "kind": "His work", "note": "The lab he founded",
                        "url": "https://alignment.org/", "at": "00:06:12", "own_work": True}],
-        "quotes": [{"text": "Nobody has to break a rule.", "at": "00:06:12"}],
+        "quotes": [{"text": "Nobody has to break a rule.", "at": "00:06:12"},
+                   {"text": "And then what?", "at": "00:18:40"},
+                   {"text": "So walk me through it.", "at": "00:00:00"}],
+        "starters": ["Why would a takeover look boring?", "What are the keys?", "What should labs do?"],
     }
     return reply | changes
 
@@ -52,18 +57,24 @@ def test_a_good_reply_becomes_the_6_parts_with_each_time_link_on_a_real_line():
     summary = check(good())
 
     assert summary["theme"] == "AI goes wrong by a slow handover, not one dramatic moment."
-    assert [(k["text"], k["time"], k["speaker_id"]) for k in summary["key_points"]] == [
+    assert [(k["text"], k["time"], k["speaker_id"]) for k in summary["key_points"]][:2] == [
         ("A takeover would look boring at first.", 372.0, "S2"), ("We hand AIs the keys step by step.", 1142.0, "S2")]
     assert [(t["start"], t["end"], t["title"], t["gist"]) for t in summary["topics"]] == [
         (0.0, 1120.0, "Intro", "How it starts."), (1120.0, 1172.0, "The handover", "One reasonable step at a time.")]
     assert summary["guests"] == [{"speaker_id": "S2", "name": "Paul Christiano", "bio": "AI safety researcher."}]
-    assert summary["quotes"] == [{"text": "Nobody has to break a rule.", "time": 372.0, "speaker_id": "S2"}]
+    assert summary["quotes"][0] == {"text": "Nobody has to break a rule.", "time": 372.0, "speaker_id": "S2"}
+    assert summary["starters"] == ["Why would a takeover look boring?", "What are the keys?", "What should labs do?"]
 
 
 @pytest.mark.parametrize("reply", [
     "Sorry, I can't do that.",
     good(theme=""),
     good(key_points=[]),
+    good(key_points=good()["key_points"][:3]),  # fewer than 4 Key points
+    good(quotes=good()["quotes"][:2]),  # fewer than 3 Best quotes
+    good(starters=["What is it about?", "Who is the guest?"]),  # fewer than 3 Starter questions
+    good(starters=["What is it about?", "", "Who is the guest?"]),
+    {k: v for k, v in good().items() if k != "starters"},
     good(topics="Intro, then the handover"),
     {k: v for k, v in good().items() if k != "mentioned"},
     good(key_points=[{"text": "Said at a time nobody spoke.", "at": "03:00:00"}]),
@@ -85,6 +96,18 @@ def test_a_best_quote_is_kept_only_if_it_was_said_word_for_word_before_clean_up(
         ("Nobody has to break a rule.", 372.0), ("And then what?", 1120.0)]
 
 
+def test_a_best_quote_is_saved_as_the_transcript_has_it_and_runs_at_most_3_sentences():
+    summary = check(good(quotes=[
+        {"text": "nobody has to break a rule", "at": "00:06:12"},  # the AI's own case and punctuation
+        {"text": "Honestly, I think it looks pretty boring. Nobody has to break a rule.", "at": "00:06:12"},
+        {"text": "So walk me through it. Honestly, I think it looks pretty boring. Nobody has to break a rule. "
+                 "And then what?", "at": "00:00:00"},  # 4 sentences: too long
+    ]))
+
+    assert [q["text"] for q in summary["quotes"]] == [
+        "Nobody has to break a rule.", "Honestly, I think it looks pretty boring. Nobody has to break a rule."]
+
+
 def test_a_mentioned_url_is_kept_only_if_it_is_in_the_youtube_description():
     summary = check(good(mentioned=[
         {"name": "What failure looks like", "kind": "Essay", "url": "https://example.com/failure", "at": None},
@@ -93,10 +116,17 @@ def test_a_mentioned_url_is_kept_only_if_it_is_in_the_youtube_description():
     ]))
 
     assert [(m["name"], m["url"], m["time"]) for m in summary["mentioned"]] == [
-        ("Alignment Research Center", "https://alignment.org", None),  # the guest's own work first
+        ("Alignment Research Center", "https://alignment.org/", None),  # the guest's own work first
         ("What failure looks like", "https://example.com/failure", None),
         ("RLHF paper", None, 1142.0),  # only said: plain text with ▶
     ]
+
+
+def test_a_mentioned_url_is_saved_as_the_description_writes_it():
+    summary = check(good(mentioned=[{"name": "ARC", "kind": "His work", "url": "http://ALIGNMENT.org", "own_work": True}]),
+                    description="See https://alignment.org/ for more.")
+
+    assert summary["mentioned"][0]["url"] == "https://alignment.org/"
 
 
 def test_guest_bio_is_empty_when_there_is_no_guest_and_never_holds_the_host():
@@ -115,12 +145,15 @@ NAMES = json.dumps({"speakers": [{"id": "S1", "name": "Jason Calacanis", "role":
 # The fake Episode's Transcript is two lines: S1 "Welcome back." at 0:00, S2 "Today we talk." at 0:02.
 SUMMARY = json.dumps({
     "theme": "Databricks' CEO on where AI is going.",
-    "key_points": [{"text": "The show opens.", "at": "00:00:00"}],
+    "key_points": [{"text": "The show opens.", "at": "00:00:00"}, {"text": "They are back.", "at": "00:00:00"},
+                   {"text": "There is a topic.", "at": "00:00:02"}, {"text": "They will talk.", "at": "00:00:02"}],
     "topics": [{"at": "00:00:00", "title": "Hello", "gist": "They say hello."}],
     "guests": [{"speaker": "S2", "name": "Ali Ghodsi", "bio": "Runs Databricks."}],
     "mentioned": [{"name": "Databricks", "kind": "His work", "note": "His company", "url": "https://databricks.com",
                    "at": "00:00:02", "own_work": True}],
-    "quotes": [{"text": "Today we talk.", "at": "00:00:02"}],
+    "quotes": [{"text": "Today we talk.", "at": "00:00:02"}, {"text": "Today we talk.", "at": "00:00:02"},
+               {"text": "We never said this.", "at": "00:00:00"}],
+    "starters": ["Who is Ali Ghodsi?", "Is AGI already here?", "What does Databricks do?"],
 })
 EVERY_JOB = json.dumps(json.loads(NAMES) | json.loads(SUMMARY))  # one answer that does for the names and the Summary
 
@@ -244,3 +277,40 @@ def test_at_its_usage_limit_the_summary_waits_until_the_limit_lifts(opened, clau
     assert episode["step"] == "summary"
     assert episode["waiting_for_ai"]["reason"] == "usage_limit"
     assert episode["waiting_for_ai"]["resets_at"] == 4102444800
+
+
+def rewrite(client, theme, claude):
+    claude.set(answer=json.dumps(json.loads(SUMMARY) | {"theme": theme}))
+    assert client.post(f"/api/episodes/{ID}/summary/rewrite").status_code == 200
+    wait_for(lambda: status(client, ID)["status"] == "ready" and summary(client)["theme"] == theme)
+
+
+def test_rewrite_keeps_3_versions_and_a_4th_deletes_the_oldest(opened, claude, episode_folder):
+    _, client = opened
+    claude.set(answers=[NAMES, json.dumps(json.loads(SUMMARY) | {"theme": "First."})])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+
+    for theme in ("Second.", "Third.", "Fourth."):
+        rewrite(client, theme, claude)
+
+    older = client.get(f"/api/episodes/{ID}/summary").json()["older"]
+    assert [o["theme"] for o in older] == ["Third.", "Second."]
+    assert len(list((the_folder(episode_folder) / "old-summaries").glob("*.json"))) == 2
+
+
+def test_picking_an_older_version_makes_it_the_current_one(opened, claude, episode_folder):
+    _, client = opened
+    claude.set(answers=[NAMES, json.dumps(json.loads(SUMMARY) | {"theme": "First.", "starters": ["A?", "B?", "C?"]})])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+    rewrite(client, "Second.", claude)
+    [first] = client.get(f"/api/episodes/{ID}/summary").json()["older"]
+
+    switched = client.post(f"/api/episodes/{ID}/summary/switch", json={"version": first["version"]})
+
+    assert switched.status_code == 200
+    now = client.get(f"/api/episodes/{ID}/summary").json()
+    assert (now["summary"]["theme"], now["summary"]["starters"]) == ("First.", ["A?", "B?", "C?"])
+    assert [o["theme"] for o in now["older"]] == ["Second."]
+    assert "First." in (the_folder(episode_folder) / "summary.md").read_text()

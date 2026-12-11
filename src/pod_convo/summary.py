@@ -11,8 +11,11 @@ from pathlib import Path
 from pod_convo import links
 from pod_convo.transcript import words
 
-PARTS = ("theme", "key_points", "topics", "guests", "mentioned", "quotes")
-MOST_KEY_POINTS, MOST_QUOTES = 6, 5
+PARTS = ("theme", "key_points", "topics", "guests", "mentioned", "quotes", "starters")
+FEWEST_KEY_POINTS, MOST_KEY_POINTS = 4, 6
+FEWEST_QUOTES, MOST_QUOTES = 3, 5
+MOST_QUOTE_SENTENCES = 3
+STARTERS = 3  # Starter questions: saved with the Summary, shown in every empty Chat
 PROMPT_FILE = "summary-prompt.md"  # the user's own prompt in Application Support, if they edited it
 DEFAULT_PROMPT = Path(__file__).with_name(PROMPT_FILE)
 
@@ -24,8 +27,10 @@ FORMAT = """Reply with JSON only, no other words, in exactly this shape:
  "guests": [{"speaker": "S2", "name": "…", "bio": "…"}],
  "mentioned": [{"name": "…", "kind": "His work | Book | Person | Paper | Site | …", "note": "…", "url": "…" or null,
                 "at": "00:08:44" or null, "own_work": true or false}],
- "quotes": [{"text": "…", "at": "00:19:02"}]}
+ "quotes": [{"text": "…", "at": "00:19:02"}],
+ "starters": ["…", "…", "…"]}
 
+- "key_points": 4 to 6. "quotes": 3 to 5. "starters": exactly 3.
 - "at" is the time of the Transcript line it comes from, copied exactly as it is written there (hh:mm:ss).
   Each Transcript line starts with its time and Speaker id. A time that is not a line's time is wrong.
 - "topics" start at a line's time, in order; the first one at the first line.
@@ -33,7 +38,10 @@ FORMAT = """Reply with JSON only, no other words, in exactly this shape:
 - "mentioned": "kind" is one or two short words ("His work", "Book", "Person", "Paper", "Site", "Company").
   "url" only if that exact URL is written in the YouTube description, else null. Never make one up.
   "at": where it is said, or null. "own_work": true for the guest's own work.
-- "quotes": copied word for word from one Transcript line. Never change, shorten inside or join words.
+- "quotes": copied word for word from one Transcript line, 1 to 3 sentences. Never change, shorten inside or join
+  words.
+- "starters": 3 short questions a listener would want to ask about this Episode, each answerable from the
+  Transcript. Not about any Ad break.
 """
 
 
@@ -92,7 +100,7 @@ def checked(reply: str, transcript: dict, raw: dict, description: str) -> dict:
     theme = _text(given["theme"], "theme")
 
     key_points = [_linked(lines, _text(p.get("text"), "key point"), p.get("at"))
-                  for p in _list(given["key_points"], "key_points", at_least=1)][:MOST_KEY_POINTS]
+                  for p in _list(given["key_points"], "key_points", at_least=FEWEST_KEY_POINTS)][:MOST_KEY_POINTS]
 
     starts = sorted({_line(lines, t.get("at")): t for t in _list(given["topics"], "topics", at_least=1)}.items())
     topics = []
@@ -110,7 +118,7 @@ def checked(reply: str, transcript: dict, raw: dict, description: str) -> dict:
         if bio and (name or speaker) and speaker not in hosts:  # no host bio
             guests.append({"speaker_id": speaker, "name": name, "bio": bio})
 
-    allowed = {_url(u) for u in re.findall(r"https?://[^\s<>\"')\]]+", description or "")}
+    allowed = {_url(u): u.rstrip(".,;:!?") for u in re.findall(r"https?://[^\s<>\"')\]]+", description or "")}
     mentioned = []
     for item in _list(given["mentioned"], "mentioned"):
         name = _maybe(item.get("name"))
@@ -120,7 +128,7 @@ def checked(reply: str, transcript: dict, raw: dict, description: str) -> dict:
         index = _line(lines, item.get("at"), strict=False)
         mentioned.append({
             "name": name, "kind": _maybe(item.get("kind")), "note": _maybe(item.get("note")),
-            "url": url if url and _url(url) in allowed else None,  # never an invented URL
+            "url": allowed.get(_url(url)) if url else None,  # as the description writes it; never an invented URL
             "time": lines[index]["start"] if index is not None else None,
             "own_work": item.get("own_work") is True,
         })
@@ -129,19 +137,42 @@ def checked(reply: str, transcript: dict, raw: dict, description: str) -> dict:
     raw_words = f" {links.plain_words(' '.join(w['text'] for w in words(raw)))} "
     said = [links.plain_words(line["text"]) for line in lines]
     quotes = []
-    for quote in _list(given["quotes"], "quotes", at_least=1):
+    for quote in _list(given["quotes"], "quotes", at_least=FEWEST_QUOTES):
         text = _maybe(quote.get("text"))
         at = links.TIME.fullmatch(f"[{quote.get('at')}]") if isinstance(quote.get("at"), str) else None
         index = links.said_in(lines, said, links.seconds(at) if at else 0, text) if text else None
         if index is None or f" {links.plain_words(text)} " not in raw_words:
             continue  # not said word for word: dropped
+        text = _as_said(lines[index]["text"], text)  # the Transcript's own words and punctuation, not the AI's
+        if len(re.split(r"(?<=[.!?])\s+", text)) > MOST_QUOTE_SENTENCES:
+            continue  # too long to read on its own
         if all(q["time"] != lines[index]["start"] or q["text"] != text for q in quotes):
             quotes.append({"text": text, "time": lines[index]["start"], "speaker_id": lines[index]["speaker"]})
     if not quotes:
         raise BadOutput("No Best quote was said word for word.")
 
+    starters = given["starters"]
+    if not isinstance(starters, list) or len(starters) < STARTERS or not all(_maybe(q) for q in starters[:STARTERS]):
+        raise BadOutput(f"There aren't {STARTERS} Starter questions.")
+
     return {"theme": theme, "key_points": key_points, "topics": topics, "guests": guests, "mentioned": mentioned,
-            "quotes": quotes[:MOST_QUOTES]}
+            "quotes": quotes[:MOST_QUOTES], "starters": [_maybe(q) for q in starters[:STARTERS]]}
+
+
+def _as_said(line: str, quote: str) -> str:
+    """The stretch of a Transcript line that says `quote` word for word (case and punctuation aside), as the line
+    writes it."""
+    words = [(m.start(), m.end(), links.plain_words(m.group(0))) for m in re.finditer(r"\S+", line)]
+    words = [w for w in words if w[2]]
+    wanted = links.plain_words(quote).split()
+    for i in range(len(words)):
+        taken, j = [], i
+        while j < len(words) and len(taken) < len(wanted):
+            taken += words[j][2].split()
+            j += 1
+        if taken == wanted:
+            return line[words[i][0]:words[j - 1][1]].strip()
+    return quote
 
 
 def _list(value, part: str, at_least: int = 0) -> list[dict]:
@@ -179,7 +210,8 @@ def _linked(lines: list[dict], text: str, at) -> dict:
 
 
 def _url(url: str) -> str:
-    return url.rstrip(".,;:!?").rstrip("/")
+    """A URL for comparing: no scheme, no "www.", no trailing slash or full stop, any case."""
+    return re.sub(r"^https?://(www\.)?", "", url.strip().lower()).rstrip(".,;:!?").rstrip("/")
 
 
 def shown(summary: dict, transcript: dict) -> dict:
@@ -229,11 +261,8 @@ def markdown(summary: dict, transcript: dict, episode: dict) -> str:
 
 def save(folder: Path, summary: dict, transcript: dict, episode: dict) -> None:
     """Write summary.json and summary.md, each whole (via a temp file)."""
-    for name, text in (("summary.json", json.dumps(summary, indent=1, ensure_ascii=False)),
-                       ("summary.md", markdown(summary, transcript, episode))):
-        temp = folder / f".{name}.tmp"
-        temp.write_text(text)
-        temp.replace(folder / name)
+    _write(folder / "summary.json", json.dumps(summary, indent=1, ensure_ascii=False))
+    _write(folder / "summary.md", markdown(summary, transcript, episode))
 
 
 def load(folder: Path) -> dict | None:
@@ -241,3 +270,79 @@ def load(folder: Path) -> dict | None:
         return json.loads((folder / "summary.json").read_text())
     except (OSError, ValueError):
         return None
+
+
+OLDER = "old-summaries"  # the older versions, each a JSON + Markdown pair named by when it was written
+KEEP_OLDER = 2  # so 3 versions in all, with the current one
+
+
+def replace(folder: Path, made: dict, transcript: dict, episode: dict) -> None:
+    """A new Summary (a first one or a Rewrite) becomes the current one. The one it replaces goes into
+    old-summaries/; only the newest older versions are kept, so a 4th deletes the oldest."""
+    current = load(folder)
+    if current:
+        _put_away(folder, current, transcript, episode)
+    save(folder, made, transcript, episode)
+    for path in _older(folder)[KEEP_OLDER:]:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".md").unlink(missing_ok=True)
+
+
+def older(folder: Path) -> list[dict]:
+    """The older versions, newest written first: {version, written, ai, theme}. `version` names one for `switch`."""
+    out = []
+    for path in _older(folder):
+        made = json.loads(path.read_text())
+        out.append({"version": path.stem, "written": made["written"], "ai": made["ai"], "theme": made["theme"]})
+    return out
+
+
+def switch(folder: Path, version: str, transcript: dict, episode: dict) -> dict | None:
+    """An older version becomes the current one (its Starter questions too); the current one takes its place in
+    old-summaries/. None: no such version."""
+    path = next((p for p in _older(folder) if p.stem == version), None)
+    if not path:
+        return None
+    picked = json.loads(path.read_text())
+    current = load(folder)
+    path.unlink()
+    path.with_suffix(".md").unlink(missing_ok=True)
+    if current:
+        _put_away(folder, current, transcript, episode)
+    save(folder, picked, transcript, episode)
+    return picked
+
+
+def names_changed(folder: Path, transcript: dict, episode: dict) -> None:
+    """Speaker names changed: rewrite the Markdown twin of every version, which shows them."""
+    made = load(folder)
+    if made:
+        save(folder, made, transcript, episode)
+    for path in _older(folder):
+        _write(path.with_suffix(".md"), markdown(json.loads(path.read_text()), transcript, episode))
+
+
+def _older(folder: Path) -> list[Path]:
+    found = []
+    for path in (folder / OLDER).glob("*.json"):
+        try:
+            found.append((json.loads(path.read_text())["written"], path))
+        except (OSError, ValueError, KeyError):
+            continue
+    return [path for _, path in sorted(found, reverse=True)]
+
+
+def _put_away(folder: Path, made: dict, transcript: dict, episode: dict) -> None:
+    (folder / OLDER).mkdir(exist_ok=True)
+    name = re.sub(r"[^\d]+", "-", made.get("written") or "unknown")[:19].strip("-")  # 2026-12-04-10-00-00
+    stem, n = name, 2
+    while (folder / OLDER / f"{stem}.json").exists():
+        stem, n = f"{name} {n}", n + 1
+    _write(folder / OLDER / f"{stem}.json", json.dumps(made, indent=1, ensure_ascii=False))
+    _write(folder / OLDER / f"{stem}.md", markdown(made, transcript, episode))
+
+
+def _write(path: Path, text: str) -> None:
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(text)
+    temp.replace(path)

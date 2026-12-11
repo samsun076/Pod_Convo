@@ -12,3 +12,6 @@ remembering what was said. Write in plain, clear English, the way a smart friend
 - Best quotes: 3–5 lines worth reading on their own: strong, surprising or funny, 1–3 sentences each.
 
 Skip anything said in a paid ad or the Show plugging itself (Patreon, merch, "subscribe").
+
+Also write 3 Starter questions: what a curious listener would ask first about this Episode, short and specific to it,
+each answerable from the Transcript.

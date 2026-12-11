@@ -138,6 +138,20 @@ class Line:
         self.wake()
         return episode
 
+    def again(self, id: str, step: str) -> dict | None:
+        """Run a done step again (a Rewrite of the Summary): a ready Episode goes to the end of the line with that
+        step to do. None if it isn't ready."""
+        with self._lock:
+            found = self._library().find(id)
+            if not found or found[1]["status"] != "ready" or step not in found[1].get("steps_done", []):
+                return None
+            folder, episode = found
+            episode["steps_done"].remove(step)
+            episode.update(status="in_line", step=step, error=None, progress=None, line_at=now())
+            self._save(folder, episode)
+        self.wake()
+        return episode
+
     def cancel(self, id: str) -> bool:
         """Stop the Episode's work and move its folder to the Trash. False once its Transcript is done."""
         with self._lock:

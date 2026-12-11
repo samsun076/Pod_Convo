@@ -199,6 +199,8 @@
   --text-chat-empty--font-weight: 800;
   --text-chat-status: 12.5px; /* the quiet one-line status while answering */
   --text-chat-foot: 11.5px; /* the line under the Ask box */
+  --text-starter: 14px; /* a Starter question in an empty Chat */
+  --text-starter--line-height: 1.4;
   --text-avatar: 9.5px;
   --text-tab-count: 11px; /* the count on the Kept tab */
   --text-keep: 12.5px; /* Keep under an answer */
@@ -339,6 +341,12 @@
   --spacing-chat-status-bottom: 10px;
   --spacing-chat-foot-top: 8px;
   --spacing-chat-empty-gap: 6px;
+  --spacing-starters-top: 12px; /* above the Starter questions in an empty Chat */
+  --spacing-starters-gap: 8px;
+  --spacing-starter-x: 14px;
+  --spacing-starter-y: 11px;
+  --spacing-starter-gap: 10px; /* the arrow and the question */
+  --spacing-starter-icon-top: 2px;
   --spacing-composer-bottom: 16px;
   --spacing-spinner: 12px;
   --spacing-pulse: 7px; /* the "Working" dot by the tabs */
@@ -359,6 +367,9 @@
   --spacing-tip: 10px;
   --spacing-tip-width: 280px;
   --spacing-tip-edge: 8px; /* how far the hover box keeps from the chip and the window's edges */
+  --spacing-menu-pad: 4px; /* the Older versions menu */
+  --spacing-menu-item-x: 10px;
+  --spacing-menu-item-y: 7px;
   --spacing-kept-gap: 12px;
   --spacing-kept-x: 16px;
   --spacing-kept-y: 14px;
@@ -385,6 +396,8 @@
   --shadow-hairline: 0 0 0 1px var(--line); /* moment cards, Kept answers */
   --shadow-accent-ring: 0 0 0 1px var(--accent); /* a moment card on hover */
   --shadow-keep: inset 0 0 0 1px var(--line2);
+  --shadow-starter: inset 0 0 0 1px var(--line); /* a Starter question */
+  --shadow-starter-hover: inset 0 0 0 1px var(--accent);
   --shadow-tip: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
 }
 
