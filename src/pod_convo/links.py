@@ -94,6 +94,12 @@ def check(text: str, transcript: dict) -> tuple[str, list[dict], list[dict]]:
     def where(cited: re.Match) -> int | None:
         if seconds(cited) in moved:
             return moved[seconds(cited)]
+        if len(times(cited)) == 1 and line_at(lines, seconds(cited)) is None:
+            # A full time that falls in no line: the AI copies a line's own time, so it may have got the hour wrong.
+            # A line that starts at that minute and second in another hour is the one it meant.
+            other = [i for i, line in enumerate(lines) if int(line["start"]) % 3600 == seconds(cited) % 3600]
+            if other:
+                return min(other, key=lambda i: abs(lines[i]["start"] - seconds(cited)))
         found = [(at, i) for at in times(cited) if (i := line_at(lines, at)) is not None]
         if len(found) > 1 and sure:
             found.sort(key=lambda hit: min(abs(hit[0] - other) for other in sure))

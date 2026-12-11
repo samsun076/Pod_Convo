@@ -60,3 +60,25 @@ def test_a_time_with_four_parts_becomes_a_real_time():
     text, _, _ = links.check("Nicotine [02:00:00], then sleep [00:02:00:25].", LONG)  # meant 2:00:25
 
     assert text == "Nicotine [02:00:00], then sleep [02:00:25]."
+
+
+def test_a_full_time_in_no_line_takes_the_hour_of_a_line_that_starts_at_that_minute_and_second():
+    from pod_convo import links
+    transcript = {"speakers": [{"id": "S1"}], "lines": [
+        {"speaker": "S1", "start": 0.0, "end": 1500.0, "text": "Hello."},
+        {"speaker": "S1", "start": 5111.4, "end": 5200.0, "text": "The bit they meant."}]}
+
+    text, _, _ = links.check("He says it [00:25:11].", transcript)  # in no line; meant 1:25:11, a line's start
+
+    assert text == "He says it [01:25:11]."
+
+
+def test_a_full_time_inside_a_line_stays_there_even_if_another_hour_has_a_line_starting_at_it():
+    from pod_convo import links
+    transcript = {"speakers": [{"id": "S1"}], "lines": [
+        {"speaker": "S1", "start": 1795.0, "end": 1830.0, "text": "Now, sleep."},
+        {"speaker": "S1", "start": 5400.0, "end": 5420.0, "text": "Something else."}]}
+
+    text, _, _ = links.check("They turn to sleep [00:30:00].", transcript)  # inside the line from 00:29:55
+
+    assert text == "They turn to sleep [00:29:55]."

@@ -58,6 +58,7 @@ beforeEach(() => {
       return reply(200, settings())
     }
     if (url === '/api/claude/sign-in') return reply(200, { signed_in: true })
+    if (url === '/api/codex/sign-in') return reply(200, { signed_in: false })
     if (url === '/api/episodes') return reply(200, { episodes: [] })
     if (url === '/api/problems') return reply(200, { problems: [] })
     return reply(200, {})
@@ -150,6 +151,15 @@ test('AI: each AI with its status, the Default AI picker and a Model per AI', as
   expect(within(model).getAllByRole('option')[0]).toHaveTextContent('Recommended')
   fireEvent.change(model, { target: { value: 'sonnet' } })
   expect(sent).toContainEqual({ method: 'PATCH', url: '/api/settings', body: { models: { claude: 'sonnet' } } })
+})
+
+test('AI: each signed-in AI is checked on its own, and Sign in on Codex opens Terminal running codex login', async () => {
+  saved = { ais: settings().ais.map((ai) => ({ ...ai, set_up: true })) }
+  await openSettings()
+  expect(await screen.findByText('Ready')).toBeInTheDocument() // Claude
+  expect(await screen.findByText('Signed out')).toBeInTheDocument() // Codex
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(sent).toContainEqual({ method: 'POST', url: '/api/codex/sign-in' })
 })
 
 test('Transcript: picking Best shows its download as it goes', async () => {

@@ -77,7 +77,7 @@ beforeEach(() => {
       return reply({ summary: picked, older: [{ ...older, theme: written.theme, written: written.written, version: 'now' }] })
     }
     if (url === `/api/episodes/${episode.id}/transcript`) return reply({ done: true, speakers: [], lines: [] })
-    if (url === '/api/claude/sign-in') return reply({ signed_in: false })
+    if (url === '/api/claude/sign-in' || url === '/api/codex/sign-in') return reply({ signed_in: false })
     return new Response('{}', { status: 404 })
   })
   location.hash = `#/episode/${ready.id}`
@@ -140,6 +140,23 @@ test('signed out, the Summary waits with Sign in and Open Settings; YouTube chap
   fireEvent.click(within(box).getByRole('button', { name: 'Sign in' }))
   expect(asked).toContain('POST /api/claude/sign-in')
   expect(screen.getByText('YouTube intro chapter')).toBeInTheDocument()
+})
+
+test('waiting for a signed-out Codex, the Summary says so and Sign in goes to Codex', async () => {
+  summary = null
+  episode = {
+    ...ready,
+    status: 'waiting_ai',
+    step: 'summary',
+    steps_done: ['audio', 'transcript', 'speakers', 'names'],
+    waiting_for_ai: { reason: 'signed_out', details: 'Not signed in', resets_at: null, since: 0, ai: 'codex' },
+  }
+  render(<App />)
+
+  const box = await screen.findByRole('status', { name: 'Your Summary is waiting for Codex.' })
+  expect(box).toHaveTextContent('Codex is signed out.')
+  fireEvent.click(within(box).getByRole('button', { name: 'Sign in' }))
+  expect(asked).toContain('POST /api/codex/sign-in')
 })
 
 test('at its usage limit, the Summary says when it will continue', async () => {

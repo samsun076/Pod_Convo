@@ -2,11 +2,10 @@ import { ChevronDown, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
-import type { AdBreak, OlderSummary, Summary, Topic } from '@/lib/api'
+import { aiName, type AdBreak, type OlderSummary, type Summary, type Topic } from '@/lib/api'
 import { clock, day, writtenAt } from '@/lib/format'
 import type { Player } from '@/lib/player'
 
-const AI_NAMES: Record<string, string> = { claude: 'Claude' }
 const MENTIONED_SHOWN = 8 // the top ones; the rest behind Show more…
 const MENTIONED_ALL_UP_TO = 10 // …unless there are only this many
 
@@ -102,7 +101,7 @@ export function SummaryView({
       </Part>
       <footer className="flex items-center gap-note-gap border-t border-border pt-kp-y text-meta text-muted-foreground">
         <span className="min-w-0 truncate">
-          Written by {AI_NAMES[summary.ai] ?? summary.ai} · {day(summary.written.slice(0, 10)).replace(/, \d+$/, '')}
+          Written by {aiName(summary.ai)} · {day(summary.written.slice(0, 10)).replace(/, \d+$/, '')}
         </span>
         <span className="ml-auto flex shrink-0 gap-acts-gap">
           <Button
@@ -176,7 +175,7 @@ function OlderVersions({
                 className="block w-full rounded-md px-menu-item-x py-menu-item-y text-left hover:bg-card2"
               >
                 <span className="block text-meta text-muted-foreground">
-                  {writtenAt(version.written)} · {AI_NAMES[version.ai] ?? version.ai}
+                  {writtenAt(version.written)} · {aiName(version.ai)}
                 </span>
                 <span className="line-clamp-2 text-tip">{version.theme}</span>
               </button>

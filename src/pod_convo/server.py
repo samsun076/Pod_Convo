@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from pod_convo import claude as claude_cli
+from pod_convo import codex as codex_cli
 from pod_convo import settings
 from pod_convo import names, speakers, summary
 from pod_convo import speech as speech_slot
@@ -179,11 +180,12 @@ def create_app(
     speech: Callable[[], tuple[Engine, Engine]] | None = None,
     speakers_slot: Callable[[], tuple[Labeller, Labeller]] | None = None,
     claude: str | None = None,
+    codex: str | None = None,
     sponsorblock: Callable[[str], list[dict]] | None = None,
     download_model: Callable[[str, Callable[[float], None]], None] | None = None,
 ) -> FastAPI:
     """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines), `speakers_slot`
-    (main and fallback speaker-label runs), `claude` (the user's CLI) and `sponsorblock` (video id → its segments)
+    (main and fallback speaker-label runs), `claude` and `codex` (the user's CLIs) and `sponsorblock` (video id → its segments)
     and `download_model` (Transcript quality, progress(percent) → the speech-to-text model downloaded) are the outer
     edges; tests pass fakes.
     `steps=[]` runs no line."""
@@ -195,13 +197,19 @@ def create_app(
     def library() -> Library:
         return Library(settings.episode_folder(settings_dir))
 
+    room = settings_dir / "ai-room"
     find_claude = (lambda: claude) if claude else claude_cli.find
+    find_codex = (lambda: codex) if codex else codex_cli.find
+    engines = {"claude": claude_cli.Claude(find_claude, room),
+               "codex": codex_cli.Codex(find_codex, room, float(os.environ.get("POD_CONVO_CODEX_LINGER_SECONDS",
+                                                                                codex_cli.LINGER_SECONDS)))}
 
-    def claude_model() -> str | None:
-        picked = settings.model(settings_dir, "claude")
+    def model(ai: str) -> str | None:
+        """The Model picked for an AI in Settings (None: Recommended, the AI's own default)."""
+        picked = settings.model(settings_dir, ai)
         return None if picked == settings.RECOMMENDED["id"] else picked
 
-    chats = Chats(library, events, settings_dir / "ai-room", mac.trash, cli=find_claude, model=claude_model,
+    chats = Chats(library, events, room, mac.trash, ais=engines, model=model,
                   idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)),
                   fresh_at=float(os.environ.get("POD_CONVO_FRESH_AT_PERCENT", FRESH_AT * 100)) / 100)
 
@@ -215,7 +223,7 @@ def create_app(
             events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
             chats.names_changed(id)
 
-    ai = AI(find_claude, settings_dir / "ai-room", claude_model)
+    ai = AI(engines, lambda: ais()[1], model)
 
     if steps is None:
         get_audio = GetAudio(youtube, updates, mac.online)
@@ -453,7 +461,7 @@ def create_app(
 
     def ais() -> tuple[list[dict], str | None]:
         """The AIs set up for Chats, and the Default AI among them (None: none set up)."""
-        found = [{"id": "claude", "name": "Claude (my login)"}] if find_claude() else []
+        found = [{"id": id, "name": settings.AIS[id]} for id, engine in engines.items() if engine.installed()]
         ids = [a["id"] for a in found]
         chosen = settings.read(settings_dir).get("default_ai")
         return found, chosen if chosen in ids else next(iter(ids), None)
@@ -603,20 +611,27 @@ def create_app(
         chat_call(lambda: chats.let_go(id, kept) or {})
         return {}
 
-    @app.get("/api/claude/sign-in")
-    def claude_signed_in() -> dict:
-        signed_in = chats.signed_in()
+    def engine(id: str):
+        if id not in engines:
+            raise HTTPException(404, "No such AI")
+        return engines[id]
+
+    @app.get("/api/{ai_id}/sign-in")
+    def ai_signed_in(ai_id: str) -> dict:
+        """Is that AI (claude, codex) signed in? Null: not installed, or it wouldn't say."""
+        signed_in = engine(ai_id).signed_in()
         if signed_in:  # Speaker names and Summaries waiting for sign-in carry on
-            ai.signed_in()
+            ai.signed_in(ai_id)
             line.wake()
         return {"signed_in": signed_in}
 
-    @app.post("/api/claude/sign-in")
-    def claude_sign_in() -> dict:
-        """Open macOS Terminal running the real `claude auth login`. Never our own login screen."""
-        command = chats.login_command()
+    @app.post("/api/{ai_id}/sign-in")
+    def ai_sign_in(ai_id: str) -> dict:
+        """Open macOS Terminal running the real `claude auth login` / `codex login`. Never our own login screen."""
+        found = engine(ai_id)
+        command = found.login_command()
         if not command:
-            raise HTTPException(404, "Claude isn't installed")
+            raise HTTPException(404, f"{found.name} isn't installed")
         mac.run_in_terminal(command)
         return {}
 

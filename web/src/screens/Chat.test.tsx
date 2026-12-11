@@ -53,6 +53,7 @@ let kept: KeptAnswer[]
 let posted: { url: string; body: unknown }[]
 let deleted: string[]
 let signedIn: boolean
+let codexSignedIn: boolean
 let starters: string[] | null // the Summary's Starter questions; null: no Summary yet
 let topics: { start: number; end: number; title: string; gist: string }[] // the Summary's Topic timeline
 
@@ -62,6 +63,7 @@ beforeEach(() => {
   posted = []
   deleted = []
   signedIn = true
+  codexSignedIn = true
   starters = null
   topics = []
   FakePlayer.made = []
@@ -117,6 +119,7 @@ beforeEach(() => {
     if (url === '/api/problems') return reply({ problems: [] })
     if (url === '/api/ais') return reply({ ais: [{ id: 'claude', name: 'Claude (my login)' }], default: 'claude' })
     if (url === '/api/claude/sign-in') return reply({ signed_in: signedIn })
+    if (url === '/api/codex/sign-in') return reply({ signed_in: codexSignedIn })
     if (url === `/api/episodes/${episode.id}`) {
       const done = starters ? [...episode.steps_done, 'names', 'summary'] : episode.steps_done
       return reply({ episode: { ...episode, steps_done: done }, youtube: null })
@@ -239,6 +242,17 @@ test('signed out: Chat says so with Sign in, keeps what was typed, and says "Sen
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await act(async () => {})
   expect(chatPosts()).toEqual([{ url: `/api/episodes/${episode.id}/chats`, body: { text: 'Who is the guest?' } }])
+})
+
+test('a Codex Chat checks the sign-in of Codex, and Sign in opens Terminal running codex login', async () => {
+  chats = [{ ...saved, ai: 'codex' }]
+  codexSignedIn = false
+  render(<App />)
+
+  expect(await screen.findByText("Codex isn't signed in.")).toBeInTheDocument()
+  expect(screen.getByText('· Codex')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(posted).toContainEqual({ url: '/api/codex/sign-in', body: {} })
 })
 
 test('sign-in is checked again when the window gets focus, and when an answer comes back signed out', async () => {
@@ -559,4 +573,13 @@ test('a compacted Chat says so, and a Transcript that nearly fills the AI shows 
   expect(screen.getByRole('region', { name: 'Chat' })).toHaveTextContent(
     "This Transcript alone fills 75% of Claude's room",
   )
+})
+
+test('a Chat continued from one that was deleted names it with no link back', async () => {
+  chats = [{ ...saved, continued_from: { id: 'gone1', name: 'Odds he gives', gone: true } }]
+  render(<App />)
+
+  const chat = await screen.findByRole('region', { name: 'Chat' })
+  await vi.waitFor(() => expect(chat).toHaveTextContent('Continued from “Odds he gives” (deleted)'))
+  expect(screen.queryByRole('button', { name: 'Odds he gives' })).not.toBeInTheDocument()
 })
