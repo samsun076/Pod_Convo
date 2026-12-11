@@ -23,3 +23,7 @@ uv tool upgrade pod-convo
 ## Note
 
 You are responsible for what you download. Pod_Convo doesn't condone breaking YouTube's terms or copyright law.
+
+## Licence
+
+Pod_Convo is free and open source under the MIT licence: see [`LICENSE`](LICENSE). The software, models and data it uses or downloads keep their own licences, listed with their credits in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
