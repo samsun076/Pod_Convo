@@ -32,7 +32,7 @@ def test_the_ai_is_given_the_youtube_title_description_and_channel_and_the_first
 import json  # noqa: E402
 
 import pytest  # noqa: E402
-from test_line import add, status, wait_for  # noqa: E402
+from test_line import add, settled, status, wait_for  # noqa: E402
 
 ID = "1bR0gtecoHU"
 GUESS = json.dumps({"speakers": [{"id": "S1", "name": "Ali Ghodsi", "role": "guest"},
@@ -59,13 +59,13 @@ def test_names_are_guessed_after_find_who_is_speaking_and_one_it_isnt_sure_of_st
     claude.set(answer=GUESS)
     add(client, ID)
 
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
 
     assert transcript(client)["speakers"] == [
         {"id": "S1", "name": "Ali Ghodsi", "role": "guest", "confirmed": False},
         {"id": "S2", "name": None, "role": None, "confirmed": False},
     ]
-    [asked] = [m["message"]["content"] for m in claude.got() if m["type"] == "user"]
+    asked = [m["message"]["content"] for m in claude.got() if m["type"] == "user"][0]  # then the Summary
     assert "Title: Databricks CEO: AGI Is Already Here" in asked and "S2: Today we talk." in asked
     md = (the_folder(episode_folder) / "transcript.md").read_text()
     assert "**Ali Ghodsi** [00:00:00]" in md and "**Speaker 2** [00:00:02]" in md
@@ -78,7 +78,7 @@ def test_the_ai_never_merges_speakers_by_giving_two_the_same_name(opened, claude
                                                {"id": "S2", "name": "ali ghodsi", "role": "guest"}]}))
     add(client, ID)
 
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
 
     made = transcript(client)
     assert [(s["id"], s["name"]) for s in made["speakers"]] == [("S1", "Ali Ghodsi"), ("S2", None)]
@@ -88,11 +88,12 @@ def name(client, names):
     return client.post(f"/api/episodes/{ID}/speakers", json={"names": names})
 
 
-def test_with_no_ai_names_stay_speaker_1_and_2_and_edit_still_names_them(opened, claude, episode_folder):
+def test_with_no_ai_names_wait_as_speaker_1_and_2_and_edit_still_names_them(opened, claude, episode_folder):
     _, client = opened
     claude.set(signed_out=True)
     add(client, ID)
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
+    assert (status(client, ID)["status"], status(client, ID)["step"]) == ("waiting_ai", "names")
     assert [s["name"] for s in transcript(client)["speakers"]] == [None, None]
 
     response = name(client, {"S2": "Ali Ghodsi"})
@@ -102,13 +103,25 @@ def test_with_no_ai_names_stay_speaker_1_and_2_and_edit_still_names_them(opened,
     assert "**Ali Ghodsi** [00:00:02]" in (the_folder(episode_folder) / "transcript.md").read_text()
 
 
+def test_saving_edit_confirms_only_the_names_the_user_saw(opened, claude):
+    _, client = opened
+    claude.set(answer=GUESS)  # S1's guess lands while the user has Edit open on "Speaker 1", "Speaker 2"
+    add(client, ID)
+    wait_for(lambda: settled(client, ID))
+
+    client.post(f"/api/episodes/{ID}/speakers", json={"names": {"S2": "Jason"}, "seen": {"S1": None, "S2": None}})
+
+    assert [(s["name"], s["confirmed"]) for s in transcript(client)["speakers"]] == [
+        ("Ali Ghodsi", False), ("Jason", True)]
+
+
 def test_two_speakers_given_the_same_name_merge_and_kept_answers_follow(opened, claude, episode_folder):
     from test_chat import answered, ask
     from test_time_links import ANSWER
 
     _, client = opened
     add(client, ID)
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
     claude.set(answer=ANSWER)  # cites both Speakers' lines
     ask(client, "What do they say?")
     chat = answered(client)
@@ -133,7 +146,7 @@ def test_an_existing_chat_is_told_of_new_names_at_the_start_of_its_next_message(
 
     _, client = opened
     add(client, ID)
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
     claude.forget()
     chat = ask(client, "Who talks?").json()["chat"]
     answered(client)

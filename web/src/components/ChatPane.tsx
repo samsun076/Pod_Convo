@@ -1,13 +1,11 @@
 import { ArrowUp, Bookmark, Bot, Check, Copy, Lock, RotateCw, Square, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
-  claudeSignedIn,
   listChats,
-  signInToClaude,
   stopChat,
   type Chat,
   type ChatMessage,
@@ -17,11 +15,10 @@ import { clock } from '@/lib/format'
 import type { Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import type { Player } from '@/lib/player'
+import { useSignIn } from '@/lib/signin'
 import { cn } from '@/lib/utils'
 
 const AI_NAMES: Record<string, string> = { claude: 'Claude' }
-const RECHECK_MS = 3000 // after Sign in: how often to look again
-const RECHECK_FOR_MS = 10 * 60 * 1000 // …and for how long
 const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and Claude still going this long: offer Force stop
 const COPIED_MS = 1500 // how long Copy shows its tick
 
@@ -219,51 +216,6 @@ function useChat(id: string, open: boolean) {
     }
   }, [id, open])
   return [chat, setChat] as const
-}
-
-/**
- * Is Claude signed in (spec §8)? Checked when the Chat opens and on window focus, and again before Send while
- * signed out. After Sign in it looks again by itself until it is. `back`: it just came back ("Send again").
- */
-function useSignIn(open: boolean) {
-  const [signedIn, setSignedIn] = useState<boolean | null>(null)
-  const [back, setBack] = useState(false)
-  const [waiting, setWaiting] = useState(false) // Sign in was pressed
-  const was = useRef<boolean | null>(null)
-
-  const check = useCallback(async () => {
-    const now = await claudeSignedIn()
-    if (now === null) return null // no answer: keep what we knew
-    setBack(was.current === false && now)
-    was.current = now
-    setSignedIn(now)
-    if (now) setWaiting(false)
-    return now
-  }, [])
-
-  useEffect(() => {
-    if (!open) return
-    void check()
-    const onFocus = () => void check()
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [open, check])
-
-  useEffect(() => {
-    if (!waiting) return
-    const again = setInterval(() => void check(), RECHECK_MS)
-    const giveUp = setTimeout(() => setWaiting(false), RECHECK_FOR_MS)
-    return () => {
-      clearInterval(again)
-      clearTimeout(giveUp)
-    }
-  }, [waiting, check])
-
-  const signIn = () => {
-    setWaiting(true)
-    void signInToClaude()
-  }
-  return { signedIn, back, check, signIn, sent: () => setBack(false) }
 }
 
 /** "Claude isn't signed in." Sign in opens Terminal running the real `claude auth login`; never our own login. */

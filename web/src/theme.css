@@ -180,6 +180,13 @@
   --text-who: 12.5px; /* Speaker name over a Transcript paragraph */
   --text-chip: 11.5px; /* ▶ time chips, mono */
   --text-chapter: 14px;
+  --text-theme: 20px; /* the Summary's Theme line */
+  --text-theme--line-height: 1.35;
+  --text-theme--letter-spacing: -0.02em;
+  --text-theme--font-weight: 700;
+  --text-kind: 11px; /* "BOOK", "HIS WORK" beside a Mentioned item */
+  --text-kind--letter-spacing: 0.05em;
+  --text-mention: 13.5px;
   --text-lock: 18px; /* "Chat opens when…" */
   --text-lock--font-weight: 800;
   --text-lock--letter-spacing: -0.025em;
@@ -296,6 +303,20 @@
   --spacing-label-bottom: 8px;
   --spacing-chapter-time: 62px;
   --spacing-chapter-y: 7px;
+  /* the Summary */
+  --spacing-summary-gap: 28px; /* between its parts */
+  --spacing-kp-gap: 12px;
+  --spacing-kp-y: 9px;
+  --spacing-kp-num: 16px;
+  --spacing-kp-num-top: 4px;
+  --spacing-bio-gap: 14px;
+  --spacing-bio-avatar: 44px;
+  --spacing-mention-gap: 6px;
+  --spacing-mention-x: 12px;
+  --spacing-mention-y: 9px;
+  --spacing-mention-kind: 58px;
+  --spacing-quote-gap: 14px;
+  --spacing-quote-x: 14px;
   --spacing-chat-head-x: 14px;
   --spacing-chat-head-y: 10px;
   --spacing-lock-icon: 46px;

@@ -1,0 +1,242 @@
+"""The Summary (spec §6.6): a short written guide to one Episode in 6 parts, written by the Default AI from the
+Transcript. The AI points every time link at a real Transcript line by its time; the app turns that into the line's
+time and checks it. Best quotes must be said word for word; a Mentioned URL must be in the YouTube description.
+Everything is saved with Speaker ids, so a rename shows everywhere.
+"""
+
+import json
+import re
+from pathlib import Path
+
+from pod_convo import links
+from pod_convo.transcript import words
+
+PARTS = ("theme", "key_points", "topics", "guests", "mentioned", "quotes")
+MOST_KEY_POINTS, MOST_QUOTES = 6, 5
+PROMPT_FILE = "summary-prompt.md"  # the user's own prompt in Application Support, if they edited it
+DEFAULT_PROMPT = Path(__file__).with_name(PROMPT_FILE)
+
+# The parts and their shape never change: this always goes after the prompt, edited or not.
+FORMAT = """Reply with JSON only, no other words, in exactly this shape:
+{"theme": "…",
+ "key_points": [{"text": "…", "at": "00:06:12"}],
+ "topics": [{"at": "00:00:00", "title": "…", "gist": "…"}],
+ "guests": [{"speaker": "S2", "name": "…", "bio": "…"}],
+ "mentioned": [{"name": "…", "kind": "His work | Book | Person | Paper | Site | …", "note": "…", "url": "…" or null,
+                "at": "00:08:44" or null, "own_work": true or false}],
+ "quotes": [{"text": "…", "at": "00:19:02"}]}
+
+- "at" is the time of the Transcript line it comes from, copied exactly as it is written there (hh:mm:ss).
+  Each Transcript line starts with its time and Speaker id. A time that is not a line's time is wrong.
+- "topics" start at a line's time, in order; the first one at the first line.
+- "guests": "speaker" is the guest's Speaker id, or null if they don't speak. [] if there is no guest.
+- "mentioned": "url" only if that exact URL is written in the YouTube description, else null. Never make one up.
+  "at": where it is said, or null. "own_work": true for the guest's own work.
+- "quotes": copied word for word from one Transcript line. Never change, shorten inside or join words.
+"""
+
+
+def instructions(settings_dir: Path) -> str:
+    """What the AI is told: the prompt (the user's own from Application Support if there is one, else the default),
+    then the fixed format. The prompt changes how it writes, never which parts exist."""
+    own = settings_dir / PROMPT_FILE
+    try:
+        prompt = own.read_text().strip() or DEFAULT_PROMPT.read_text().strip()
+    except OSError:
+        prompt = DEFAULT_PROMPT.read_text().strip()
+    return f"{prompt}\n\n{FORMAT}"
+
+
+def question(episode: dict, transcript: dict) -> str:
+    """What the AI is asked: the YouTube info (chapters as hints), the Speakers, then the whole Transcript."""
+    names = links.speaker_names(transcript)
+    speakers = "; ".join(f"{s['id']} = {names[s['id']]}" + (f" ({s['role']})" if s.get("role") else "")
+                         for s in transcript["speakers"])
+    chapters = [f"[{links.clock(c.get('start_time') or 0)}] {c.get('title') or ''}" for c in episode.get("chapters") or []]
+    out = [
+        f"Title: {episode.get('title') or ''}",
+        f"Channel: {episode.get('show') or ''}",
+        "Description:",
+        episode.get("description") or "(none)",
+        "",
+        "YouTube chapters (hints only):",
+        *(chapters or ["(none)"]),
+        "",
+        f"Speakers: {speakers}",
+        "",
+        "Transcript:",
+    ]
+    out += [f"[{links.clock(line['start'])}] {line['speaker']}: {line['text']}" for line in transcript["lines"]]
+    return "\n".join(out) + "\n"
+
+
+class BadOutput(Exception):
+    """The AI's reply can't be used (broken structure, or a time link that points at nothing). `str()` says why."""
+
+
+def checked(reply: str, transcript: dict, raw: dict, description: str) -> dict:
+    """The AI's reply → the Summary as saved (see docs/api.md, Summary). Raises BadOutput.
+    `raw`: the speech-to-text output before clean-up, where Best quotes must be found word for word.
+    `description`: the YouTube description, the only place a Mentioned URL may come from."""
+    found = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        given = json.loads(found.group(0)) if found else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not all(part in given for part in PARTS):
+        raise BadOutput("The reply isn't JSON with the 6 parts.")
+    lines = transcript["lines"]
+    if not lines:
+        raise BadOutput("The Transcript is empty.")
+    theme = _text(given["theme"], "theme")
+
+    key_points = [_linked(lines, _text(p.get("text"), "key point"), p.get("at"))
+                  for p in _list(given["key_points"], "key_points", at_least=1)][:MOST_KEY_POINTS]
+
+    starts = sorted({_line(lines, t.get("at")): t for t in _list(given["topics"], "topics", at_least=1)}.items())
+    topics = []
+    for n, (index, topic) in enumerate(starts):
+        end = lines[starts[n + 1][0]]["start"] if n + 1 < len(starts) else lines[-1]["end"]
+        topics.append({"start": lines[index]["start"], "end": end, "title": _text(topic.get("title"), "topic title"),
+                       "gist": _maybe(topic.get("gist"))})
+
+    ids = {s["id"]: s for s in transcript["speakers"]}
+    hosts = {id for id, s in ids.items() if s.get("role") == "host"}
+    guests = []
+    for guest in _list(given["guests"], "guests"):
+        speaker = guest.get("speaker") if guest.get("speaker") in ids else None
+        name, bio = _maybe(guest.get("name")), _maybe(guest.get("bio"))
+        if bio and (name or speaker) and speaker not in hosts:  # no host bio
+            guests.append({"speaker_id": speaker, "name": name, "bio": bio})
+
+    allowed = {_url(u) for u in re.findall(r"https?://[^\s<>\"')\]]+", description or "")}
+    mentioned = []
+    for item in _list(given["mentioned"], "mentioned"):
+        name = _maybe(item.get("name"))
+        if not name:
+            continue
+        url = _maybe(item.get("url"))
+        index = _line(lines, item.get("at"), strict=False)
+        mentioned.append({
+            "name": name, "kind": _maybe(item.get("kind")), "note": _maybe(item.get("note")),
+            "url": url if url and _url(url) in allowed else None,  # never an invented URL
+            "time": lines[index]["start"] if index is not None else None,
+            "own_work": item.get("own_work") is True,
+        })
+    mentioned.sort(key=lambda m: not m["own_work"])  # the guest's own work first, then in the AI's order
+
+    raw_words = f" {links.plain_words(' '.join(w['text'] for w in words(raw)))} "
+    said = [links.plain_words(line["text"]) for line in lines]
+    quotes = []
+    for quote in _list(given["quotes"], "quotes", at_least=1):
+        text = _maybe(quote.get("text"))
+        at = links.TIME.fullmatch(f"[{quote.get('at')}]") if isinstance(quote.get("at"), str) else None
+        index = links.said_in(lines, said, links.seconds(at) if at else 0, text) if text else None
+        if index is None or f" {links.plain_words(text)} " not in raw_words:
+            continue  # not said word for word: dropped
+        if all(q["time"] != lines[index]["start"] or q["text"] != text for q in quotes):
+            quotes.append({"text": text, "time": lines[index]["start"], "speaker_id": lines[index]["speaker"]})
+    if not quotes:
+        raise BadOutput("No Best quote was said word for word.")
+
+    return {"theme": theme, "key_points": key_points, "topics": topics, "guests": guests, "mentioned": mentioned,
+            "quotes": quotes[:MOST_QUOTES]}
+
+
+def _list(value, part: str, at_least: int = 0) -> list[dict]:
+    if not isinstance(value, list) or len(value) < at_least or not all(isinstance(v, dict) for v in value):
+        raise BadOutput(f'"{part}" isn\'t a list of entries.')
+    return value
+
+
+def _text(value, part: str) -> str:
+    text = _maybe(value)
+    if not text:
+        raise BadOutput(f"A {part} is empty.")
+    return text
+
+
+def _maybe(value) -> str | None:
+    """A text as saved: one line, trimmed. Empty or not text: None."""
+    if not isinstance(value, str):
+        return None
+    return re.sub(r"\s+", " ", value).strip() or None
+
+
+def _line(lines: list[dict], at, strict: bool = True) -> int | None:
+    """The Transcript line a time link points at. `strict`: one that points at nothing is bad output."""
+    match = links.TIME.fullmatch(f"[{at}]") if isinstance(at, str) else None
+    index = links.line_at(lines, links.seconds(match)) if match else None
+    if index is None and strict:
+        raise BadOutput(f"The time link {at!r} points at no Transcript line.")
+    return index
+
+
+def _linked(lines: list[dict], text: str, at) -> dict:
+    line = lines[_line(lines, at)]
+    return {"text": text, "time": line["start"], "speaker_id": line["speaker"], "quote": links.excerpt(line["text"])}
+
+
+def _url(url: str) -> str:
+    return url.rstrip(".,;:!?").rstrip("/")
+
+
+def shown(summary: dict, transcript: dict) -> dict:
+    """The Summary as people see it: each time link and Best quote with its Speaker's name as it is now, and each
+    guest by their Speaker's name (the AI's name for them while that Speaker has none)."""
+    names = links.speaker_names(transcript)
+    named = {s["id"]: s["name"] for s in transcript["speakers"] if s.get("name")}
+    named |= {old: named[new] for old, new in (transcript.get("merged") or {}).items() if new in named}
+    return summary | {
+        "key_points": links.named(summary["key_points"], names),
+        "quotes": links.named(summary["quotes"], names),
+        "guests": [g | {"name": named.get(g["speaker_id"]) or g["name"] or names.get(g["speaker_id"], "")}
+                   for g in summary["guests"]],
+    }
+
+
+def markdown(summary: dict, transcript: dict, episode: dict) -> str:
+    """summary.md, the people-readable twin. Time links are YouTube links at that second."""
+    summary = shown(summary, transcript)
+    url = episode.get("url") or f"https://www.youtube.com/watch?v={episode['id']}"
+
+    def at(seconds: float) -> str:
+        return f"[{links.clock(seconds)}]({url}&t={int(seconds)}s)"
+
+    out = [f"# Summary: {episode['title']}", "", "## Theme", "", summary["theme"], "", "## Key points", ""]
+    out += [f"- {p['text']} {at(p['time'])}" for p in summary["key_points"]]
+    out += ["", "## Topic timeline", ""]
+    out += [f"- {at(t['start'])}–{links.clock(t['end'])} **{t['title']}**" + (f": {t['gist']}" if t["gist"] else "")
+            for t in summary["topics"]]
+    if summary["guests"]:
+        out += ["", "## Guest", ""]
+        for g in summary["guests"]:
+            out += [f"**{g['name']}**: {g['bio']}", ""]
+        out.pop()
+    if summary["mentioned"]:
+        out += ["", "## Mentioned", ""]
+        for m in summary["mentioned"]:
+            row = f"- **{m['name']}**" + (f" ({m['kind']})" if m["kind"] else "") + (f": {m['note']}" if m["note"] else "")
+            row += f" <{m['url']}>" if m["url"] else ""
+            row += f" {at(m['time'])}" if m["time"] is not None else ""
+            out.append(row)
+    out += ["", "## Best quotes", ""]
+    for q in summary["quotes"]:
+        out += [f"> “{q['text']}” — {q['speaker']} {at(q['time'])}", ""]
+    return "\n".join(out)
+
+
+def save(folder: Path, summary: dict, transcript: dict, episode: dict) -> None:
+    """Write summary.json and summary.md, each whole (via a temp file)."""
+    for name, text in (("summary.json", json.dumps(summary, indent=1, ensure_ascii=False)),
+                       ("summary.md", markdown(summary, transcript, episode))):
+        temp = folder / f".{name}.tmp"
+        temp.write_text(text)
+        temp.replace(folder / name)
+
+
+def load(folder: Path) -> dict | None:
+    try:
+        return json.loads((folder / "summary.json").read_text())
+    except (OSError, ValueError):
+        return None

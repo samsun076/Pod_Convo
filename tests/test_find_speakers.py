@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 from conftest import TOKEN
-from test_line import add, episode_json, status, wait_for
+from test_line import add, episode_json, settled, status, wait_for
 from test_make_transcript import episode_dir
 
 from pod_convo.server import COOKIE
@@ -24,7 +24,7 @@ def test_the_transcript_gets_its_speakers_and_is_done_and_the_audio_is_deleted(o
     _, client = opened
     add(client, "1bR0gtecoHU")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
     folder = episode_dir(episode_folder, "1bR0gtecoHU")
     assert speakers.main.heard == [folder / "audio.webm"]
     assert not (folder / "audio.webm").exists()
@@ -52,12 +52,16 @@ def test_the_transcript_is_not_done_and_can_be_cancelled_while_speakers_are_bein
     assert status(client, "1bR0gtecoHU")["can_cancel"] is True
 
 
-def test_the_backup_model_finds_the_speakers_silently_when_the_main_one_fails(opened, speakers, episode_folder):
+def test_the_backup_model_finds_the_speakers_silently_when_the_main_one_fails(opened, speakers, claude,
+                                                                             episode_folder):
+    from test_summary import EVERY_JOB
+
     _, client = opened
+    claude.set(answer=EVERY_JOB)
     speakers.main.error = "Nemotron 3 crashed"
     add(client, "1bR0gtecoHU")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: settled(client, "1bR0gtecoHU"))
     assert len(speakers.fallback.heard) == 1
     assert status(client, "1bR0gtecoHU")["error"] is None
     assert episode_json(episode_folder, "1bR0gtecoHU")["models"]["speaker_labels"] == "community-1-offline"
@@ -91,7 +95,7 @@ def test_if_the_audio_is_gone_when_the_step_resumes_it_is_downloaded_again(start
     speakers.main.held = False
     start_server()
 
-    wait_for(lambda: episode_json(episode_folder, "1bR0gtecoHU")["status"] == "ready")
+    wait_for(lambda: episode_json(episode_folder, "1bR0gtecoHU")["status"] in ("ready", "failed"))
     assert ytdlp.downloaded == ["1bR0gtecoHU", "1bR0gtecoHU"]
     assert episode_json(episode_folder, "1bR0gtecoHU")["transcript_done"] is True
     assert not (episode_dir(episode_folder, "1bR0gtecoHU") / "audio.webm").exists()

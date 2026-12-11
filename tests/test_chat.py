@@ -7,7 +7,7 @@ from datetime import datetime
 import httpx
 import pytest
 from conftest import TOKEN
-from test_line import add, status, wait_for
+from test_line import add, settled, status, wait_for
 
 from pod_convo.server import COOKIE
 
@@ -25,7 +25,7 @@ def done(opened, claude):
     `claude` then forgets its runs so far (the Speaker-names guess, which found no names)."""
     app, client = opened
     add(client, ID)
-    wait_for(lambda: status(client, ID)["status"] == "ready")
+    wait_for(lambda: settled(client, ID))
     claude.forget()
     return app, client
 

@@ -59,6 +59,12 @@ def status(client, id):
     return client.get(f"/api/episodes/{id}").json()["episode"]
 
 
+def settled(client, id):
+    """The line is done with the Episode for now: ready, failed or waiting for an AI. (With the real steps and the
+    fake `claude`'s default answer, the Summary fails: it isn't a Summary.)"""
+    return status(client, id)["status"] in ("ready", "failed", "waiting_ai")
+
+
 def episode_json(episode_folder, id):
     [path] = [p for p in episode_folder.glob("*/*/episode.json") if f"[{id}]" in p.parent.name]
     return json.loads(path.read_text())

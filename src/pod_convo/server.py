@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from pod_convo import claude as claude_cli
 from pod_convo import settings
-from pod_convo import names, speakers
+from pod_convo import names, speakers, summary
 from pod_convo import speech as speech_slot
 from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
 from pod_convo.events import EventBus
@@ -26,7 +26,7 @@ from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
 from pod_convo.speech import Engine
-from pod_convo.steps import SO_FAR, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript
+from pod_convo.steps import AI, SO_FAR, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript, WriteSummary
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -70,6 +70,8 @@ class Keep(BaseModel):
 
 class SpeakerNames(BaseModel):
     names: dict[str, str | None] = {}  # Speaker id → new name ("" or null: back to "Speaker N")
+    # Speaker id → the name the user saw (null: "Speaker N"). Only those still as seen, or renamed, get confirmed.
+    seen: dict[str, str | None] | None = None
 
 
 class StopHow(BaseModel):
@@ -111,9 +113,15 @@ def create_app(
         """Speaker names changed (guessed, renamed or merged): tell the web app, rewrite what shows them."""
         found = library().find(id)
         if found:
-            transcript = json.loads((found[0] / "transcript.json").read_text())
+            folder, episode = found
+            transcript = json.loads((folder / "transcript.json").read_text())
+            made = summary.load(folder)
+            if made:
+                summary.save(folder, made, transcript, episode)
             events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
             chats.names_changed(id)
+
+    ai = AI(find_claude, settings_dir / "ai-room")
 
     if steps is None:
         get_audio = GetAudio(youtube, updates, mac.online)
@@ -121,7 +129,8 @@ def create_app(
             get_audio,
             MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
-            GuessNames(find_claude, settings_dir / "ai-room", names_changed),
+            GuessNames(ai, names_changed),
+            WriteSummary(ai, settings_dir),
         ]
     line = Line(library, steps, events, mac)
 
@@ -236,6 +245,17 @@ def create_app(
         lines = [{key: line[key] for key in ("speaker", "start", "end", "text")} for line in made["lines"]]
         return {"done": done, "speakers": made["speakers"], "lines": lines}
 
+    @app.get("/api/episodes/{id}/summary")
+    def get_summary(id: str) -> dict:
+        found = library().find(id)
+        if not found:
+            raise HTTPException(404, "No such Episode")
+        made = summary.load(found[0])
+        if not made:
+            return {"summary": None}
+        transcript = json.loads((found[0] / "transcript.json").read_text())
+        return {"summary": summary.shown(made, transcript)}
+
     @app.post("/api/episodes/{id}/speakers")
     def name_speakers(id: str, given: SpeakerNames) -> dict:
         """Looks right (no names) or a saved Edit: names change, the same name merges, and every name is confirmed."""
@@ -250,7 +270,14 @@ def create_app(
         def rename(transcript: dict) -> dict:
             ids = {speaker["id"] for speaker in transcript["speakers"]}
             unknown.extend(set(given.names) - ids)
-            return None if unknown else names.renamed(transcript, given.names, confirm=True)
+            if unknown:
+                return None
+            if given.seen is None:
+                confirm = True
+            else:  # a guess that landed after the user looked isn't theirs to confirm
+                confirm = {s["id"] for s in transcript["speakers"]
+                           if s["id"] in given.names or (s["id"] in given.seen and s["name"] == given.seen[s["id"]])}
+            return names.renamed(transcript, given.names, confirm=confirm)
 
         changed = names.change(folder, episode, rename)
         if unknown:
@@ -320,7 +347,11 @@ def create_app(
 
     @app.get("/api/claude/sign-in")
     def claude_signed_in() -> dict:
-        return {"signed_in": chats.signed_in()}
+        signed_in = chats.signed_in()
+        if signed_in:  # Speaker names and Summaries waiting for sign-in carry on
+            ai.signed_in()
+            line.wake()
+        return {"signed_in": signed_in}
 
     @app.post("/api/claude/sign-in")
     def claude_sign_in() -> dict:

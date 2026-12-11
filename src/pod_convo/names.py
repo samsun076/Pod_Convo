@@ -77,17 +77,17 @@ def clean(name) -> str | None:
 
 
 def renamed(transcript: dict, names: dict[str, str | None], roles: dict[str, str | None] | None = None,
-            confirm: bool = False) -> dict:
+            confirm: bool | set[str] = False) -> dict:
     """The Transcript with new names (and roles). Two Speakers with the same name become one: the later one's lines
     go to the first, and its id is kept in `merged` so saved answers that point at it still find a name.
-    `confirm`: the user said the names are right (Looks right, or saved an Edit)."""
+    `confirm`: the user said the names are right (Looks right, or saved an Edit): all of them, or these ids."""
     speakers = [dict(speaker) for speaker in transcript["speakers"]]
     for speaker in speakers:
         if speaker["id"] in names:
             speaker["name"] = clean(names[speaker["id"]])
         if roles and speaker["id"] in roles:
             speaker["role"] = roles[speaker["id"]]
-        if confirm:
+        if confirm is True or (confirm and speaker["id"] in confirm):
             speaker["confirmed"] = True
     merged = dict(transcript.get("merged") or {})
     first: dict[str, dict] = {}  # a name (any case) → the first Speaker with it

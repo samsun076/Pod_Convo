@@ -16,6 +16,7 @@ const ready: Episode = {
   note: null,
   steps_done: ['audio', 'transcript'],
   error: null,
+  waiting_for_ai: null,
   can_cancel: true,
   warning: null,
 }
