@@ -16,3 +16,16 @@ test('a length under a minute reads "< 1 m", never "0 m"', async () => {
   expect(length(90)).toBe('2 m')
   expect(length(3726)).toBe('1 h 02 m')
 })
+
+test('the Chat lock says about when Chat opens while the Transcript is being made (spec §9)', async () => {
+  const { chatOpens } = await import('./format')
+  const hours = 3.5 * 3600 // the step estimates are for this long: 45 s audio, 2 min Transcript
+  const at = (status: string, step: string | null, progress: number | null, steps_done: string[] = []) =>
+    chatOpens({ status, step, progress, steps_done, duration: hours })
+  expect(at('working', 'audio', 0)).toBe('Chat opens in about 3 min.')
+  expect(at('working', 'transcript', 50, ['audio'])).toBe('Chat opens in about 1 min.')
+  expect(at('working', 'transcript', 95, ['audio'])).toBe('Chat opens in about 10 s.')
+  // In line or waiting, nobody knows when it starts
+  expect(at('in_line', null, null)).toBe('Chat opens when the Transcript is done.')
+  expect(at('waiting', 'transcript', null, ['audio'])).toBe('Chat opens when the Transcript is done.')
+})

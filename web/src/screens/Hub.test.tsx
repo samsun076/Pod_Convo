@@ -128,7 +128,7 @@ test('while working: the 4 steps with time estimates, Cancel, the YouTube info w
   expect(screen.getByText(youtube.description)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Play from 7:25' }))
   expect(player().seeks).toEqual([445])
-  expect(screen.getByText('Chat opens when the Transcript is done.')).toBeInTheDocument()
+  expect(screen.getAllByText('Chat opens in about 35 s.')).toHaveLength(2) // the Chat lock, and by Cancel
 })
 
 test('while working, the Transcript tab fills in as more is heard', async () => {

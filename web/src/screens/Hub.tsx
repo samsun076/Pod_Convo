@@ -23,7 +23,7 @@ import {
   type YouTubeInfo,
 } from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
-import { about, clock, day, estimate, length, resetTime, STEPS, statusText } from '@/lib/format'
+import { about, chatOpens, clock, day, estimate, length, resetTime, STEPS, statusText } from '@/lib/format'
 import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
@@ -321,6 +321,7 @@ export function Hub({
             id={id}
             open={transcript.done}
             broke={episode?.status === 'failed'}
+            opens={episode ? chatOpens(episode) : undefined}
             player={player}
             kept={kept}
             starters={summary?.starters}
@@ -360,7 +361,7 @@ function SummaryTab({
           >
             Cancel
           </Button>
-          <span className="text-meta text-muted-foreground">Chat opens once the Transcript is done.</span>
+          <span className="text-meta text-muted-foreground">{chatOpens(episode)}</span>
         </div>
       )}
       {youtube && (youtube.description || youtube.chapters.length > 0) && (
