@@ -1,15 +1,24 @@
 import { FailedToast } from './components/FailedToast'
 import { ProblemBanner } from './components/ProblemBanner'
-import { useRoute } from './lib/route'
+import { useEffect } from 'react'
+import { getSetup } from './lib/api'
+import { openSetup, useRoute } from './lib/route'
 import { useServerGone } from './lib/stopped'
 import { Home } from './screens/Home'
 import { Hub } from './screens/Hub'
 import { Settings } from './screens/Settings'
+import { Setup } from './screens/Setup'
 import { Stopped } from './screens/Stopped'
 
 export function App() {
   const route = useRoute()
   const gone = useServerGone()
+  useEffect(() => {
+    // The first open shows the Setup page (spec §4) before Home.
+    void getSetup().then((setup) => {
+      if (setup?.show && !location.hash) openSetup()
+    })
+  }, [])
   if (gone) return <Stopped />
   const hub = route.screen === 'hub'
   // The Hub fills the window (its panes scroll inside); Home and Settings scroll as a page.
@@ -20,6 +29,8 @@ export function App() {
         <Hub key={route.id} id={route.id} already={route.already} />
       ) : route.screen === 'settings' ? (
         <Settings />
+      ) : route.screen === 'setup' ? (
+        <Setup />
       ) : (
         <Home />
       )}

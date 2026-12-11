@@ -27,8 +27,9 @@ from pod_convo.chats import FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, No
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
-from pod_convo.line import Line, Mac, Step
+from pod_convo.line import Line, Mac, Step, waits_for_models
 from pod_convo.mac import Mac as RealMac
+from pod_convo.models import Models
 from pod_convo.speech import Engine
 from pod_convo.steps import AI, SO_FAR, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript, WriteSummary
 from pod_convo.updates import Updates
@@ -192,14 +193,24 @@ def create_app(
     youtube = youtube or YouTube()
     mac = mac or RealMac()
     events = EventBus()
-    updates = Updates(youtube, settings_dir, events)
+
+    def problems_changed() -> None:
+        events.publish("problems", {"problems": all_problems()})
+
+    def all_problems() -> list[dict]:
+        return updates.problems() + models.problems()
+
+    updates = Updates(youtube, settings_dir, events, changed=problems_changed)
 
     def library() -> Library:
         return Library(settings.episode_folder(settings_dir))
 
     room = settings_dir / "ai-room"
-    find_claude = (lambda: claude) if claude else claude_cli.find
-    find_codex = (lambda: codex) if codex else codex_cli.find
+    def given(cli: str) -> Callable[[], str | None]:
+        return lambda: cli if os.access(cli, os.X_OK) else None
+
+    find_claude = given(claude) if claude else claude_cli.find
+    find_codex = given(codex) if codex else codex_cli.find
     engines = {"claude": claude_cli.Claude(find_claude, room),
                "codex": codex_cli.Codex(find_codex, room, float(os.environ.get("POD_CONVO_CODEX_LINGER_SECONDS",
                                                                                 codex_cli.LINGER_SECONDS)))}
@@ -229,28 +240,40 @@ def create_app(
         get_audio = GetAudio(youtube, updates, mac.online)
         steps = [
             get_audio,
-            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
-            FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
+            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio, lambda: models.ready()),
+            FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio, lambda: models.ready()),
             GuessNames(ai, names_changed),
             WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments),
         ]
-    line = Line(library, steps, events, mac)
-    best = BestModel(settings_dir, events, download_model or (lambda quality, progress: speech_slot.download(
-        settings_dir, quality, progress)))
+    line = Line(library, steps, events, mac, models_ready=lambda: models.ready())
 
-    def fetch_helper() -> None:
-        try:
+    def fetch_model(part: str, progress: Callable[[float], None]) -> None:
+        """Download one model part (see models.PARTS, and "best"), resuming."""
+        if part in speech_slot.MODELS:
+            speech_slot.download(settings_dir, part, progress)
+        elif part == "helper":
             speakers.helper(settings_dir)
-        except speakers.HelperDownloadFailed:
-            pass
+        else:
+            speakers.fetch_models(settings_dir, progress)
+
+    fetch = download_model or fetch_model
+    best = BestModel(settings_dir, events, fetch)
+
+    def models_changed() -> None:
+        line.wake()
+        problems_changed()
+
+    models = Models(settings_dir, events, fetch, models_changed,
+                    retry_seconds=float(os.environ.get("POD_CONVO_MODEL_RETRY_SECONDS", 10)))
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        models.start()  # a fresh install (or one stopped mid-download): download them now, resuming
+        saved = settings.read(settings_dir)
+        if saved.get("transcript_quality") == "best" and not saved.get("best_model_ready"):
+            best.download()  # stopped mid-download: carry on
         if steps:
             line.start(first=updates.daily)
-            # Fetch the speaker-label helper now, so it's ready before the first Episode needs it.
-            # If this fails, it is tried again when an Episode needs it.
-            threading.Thread(target=fetch_helper, name="helper", daemon=True).start()
         yield
         line.stop()
         chats.close()
@@ -282,10 +305,20 @@ def create_app(
 
     app.state.events = events
     working = {"in_line", "working", "waiting"}
-    app.state.idle = Idle(
-        windows=events.listeners,
-        busy=lambda: any(episode["status"] in working for _, episode in library().episodes()),
-    )
+
+    def busy() -> bool:
+        """Something is working: an Episode in line, working or waiting (also for a usage limit to lift: it carries on
+        by itself then; not for sign-in or an AI, which need a window), or the models downloading."""
+        def works(episode: dict) -> bool:
+            if waits_for_models(episode):  # still downloading (that is work), or failed for good: needs Retry
+                return False
+            return episode["status"] in working or (
+                episode["status"] == "waiting_ai" and (episode.get("waiting_for_ai") or {}).get("reason") == "usage_limit")
+
+        return models.state()["state"] == "downloading" or any(works(episode) for _, episode in library().episodes())
+
+    app.state.busy = busy
+    app.state.idle = Idle(windows=events.listeners, busy=busy)
 
     @app.get("/api/events")
     async def event_stream() -> StreamingResponse:
@@ -484,6 +517,7 @@ def create_app(
             settings.QUALITIES else "fast",
             "look": saved.get("look") if saved.get("look") in settings.LOOKS else "system",
             "best_model": best.state(),
+            "models_download": models.state(),
             "episode_folder": str(folder),
             "episodes": len(Library(folder).episodes()),
             "version": package_version("pod-convo"),
@@ -647,7 +681,33 @@ def create_app(
 
     @app.get("/api/problems")
     def problems() -> dict:
-        return {"problems": updates.problems()}
+        return {"problems": all_problems()}
+
+    @app.get("/api/setup")
+    def get_setup() -> dict:
+        """The Setup page (spec §4): shown on the first open only. Its Models and AI rows. Asking again is Check
+        again: an AI found now lets Summaries waiting for one carry on."""
+        found = [{"id": id, "name": engine.name, "installed": engine.installed()} for id, engine in engines.items()]
+        if any(ai["installed"] for ai in found):
+            line.wake()
+        return {
+            "show": not settings.read(settings_dir).get("setup_seen"),
+            "models": models.state(),
+            "ais": found,
+            "install_command": claude_cli.INSTALL_COMMAND,
+        }
+
+    @app.post("/api/setup/seen")
+    def setup_seen() -> dict:
+        """The Setup page was shown: it never comes back."""
+        settings.save(settings_dir, setup_seen=True)
+        return {}
+
+    @app.post("/api/models/retry")
+    def retry_models() -> dict:
+        """Retry after the model download failed."""
+        models.start()
+        return {"models": models.state()}
 
     @app.get("/api/episodes/{id}/thumbnail.jpg")
     def thumbnail(id: str) -> FileResponse:

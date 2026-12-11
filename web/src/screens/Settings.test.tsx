@@ -21,6 +21,7 @@ function settings() {
     ],
     transcript_quality: 'fast',
     best_model: { state: 'missing', percent: null, error: null },
+    models_download: { state: 'ready', percent: 100, bytes_done: 1, bytes_total: 1, seconds_left: null, error: null },
     look: 'system',
     episode_folder: '/Users/me/Pod_Convo',
     episodes: 2,
@@ -188,4 +189,16 @@ test('the gear in the Hub opens Settings too', async () => {
   render(<App />)
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
   expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument()
+})
+
+test('Settings › AI shows the models download like Setup, with Retry once it failed', async () => {
+  saved = { models_download: { state: 'failed', percent: 30, bytes_done: 3, bytes_total: 10, seconds_left: null, error: 'helper: No internet' } }
+  await openSettings()
+  const ai = screen.getByRole('region', { name: 'AI' })
+  expect(within(ai).getByText(/The models didn’t download/)).toBeInTheDocument()
+  fireEvent.click(within(ai).getByRole('button', { name: 'Retry' }))
+  await vi.waitFor(() => expect(sent).toContainEqual({ method: 'POST', url: '/api/models/retry' }))
+
+  act(() => FakeSource.emit('models', { state: 'ready', percent: 100, bytes_done: 10, bytes_total: 10, seconds_left: null, error: null }))
+  expect(within(ai).getByText('Speech-to-text and speaker labels are ready.')).toBeInTheDocument()
 })

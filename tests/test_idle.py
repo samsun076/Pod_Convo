@@ -52,3 +52,22 @@ def test_work_keeps_it_running_and_restarts_the_wait():
     state["busy"] = False
     clock.minutes(20)
     assert not idle.should_quit()
+
+
+def test_a_summary_waiting_for_a_usage_limit_counts_as_work_but_waiting_for_sign_in_does_not(opened, episode_folder):
+    import json
+
+    app, _ = opened
+    folder = episode_folder / "All-In Podcast" / "2026-11-17 Databricks CEO [1bR0gtecoHU]"
+    folder.mkdir(parents=True)
+
+    def waiting(reason):
+        episode = {"id": "1bR0gtecoHU", "title": "Databricks CEO", "show": "All-In Podcast", "duration": 3726,
+                   "status": "waiting_ai", "step": "summary",
+                   "waiting_for_ai": {"reason": reason, "details": "", "resets_at": None, "since": 0, "ai": "claude"}}
+        (folder / "episode.json").write_text(json.dumps(episode))
+
+    waiting("signed_out")
+    assert app.state.busy() is False
+    waiting("usage_limit")  # it carries on by itself at the reset time, even with the window closed
+    assert app.state.busy() is True
