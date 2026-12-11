@@ -92,6 +92,7 @@ for line in sys.stdin:
         say({"id": id, "result": {"userAgent": "fake/0.172.0", "codexHome": "/tmp/fake-codex",
                                   "platformFamily": "unix", "platformOs": "macos"}})
     elif method == "account/read":
+        time.sleep(scenario().get("account_seconds", 0))  # a slow answer
         account = None if scenario().get("signed_out") else {"type": "chatgpt", "email": "you@example.com",
                                                              "planType": "plus", "workspaceName": None}
         say({"id": id, "result": {"account": account, "userId": None, "requiresOpenaiAuth": True}})
@@ -115,3 +116,4 @@ for line in sys.stdin:
         say({"id": id, "result": {}})
     else:
         say({"id": id, "result": {}})
+time.sleep(scenario().get("exit_seconds", 0))  # its input ended: it takes this long to stop

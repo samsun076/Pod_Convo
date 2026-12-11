@@ -96,8 +96,9 @@ class Server:
         self._process: subprocess.Popen | None = None
         self._users = 0
         self._next = 0  # the last request id
-        self._waiting: dict[int, tuple[threading.Event, list]] = {}  # request id → (done, [reply])
-        self._listeners: dict[str, queue.Queue] = {}  # thread id → its notifications
+        # Each run of the app-server answers only its own: when one ends, only what was sent to it fails.
+        self._waiting: dict[int, tuple[threading.Event, list, subprocess.Popen | None]] = {}  # id → (done, [reply], run)
+        self._listeners: dict[str, tuple[queue.Queue, subprocess.Popen | None]] = {}  # thread id → (notes, run)
         self._stderr: list[str] = []
         self._timer: threading.Timer | None = None
         self.limits: dict = {}  # the last `account/rateLimits/updated`
@@ -137,7 +138,7 @@ class Server:
         with self._lock:
             self._next += 1
             id, done, got = self._next, threading.Event(), []
-            self._waiting[id] = (done, got)
+            self._waiting[id] = (done, got, self._process)
         try:
             self._send({"id": id, "method": method, "params": params})
             if not done.wait(seconds):
@@ -153,7 +154,7 @@ class Server:
 
     def listen(self, thread: str) -> queue.Queue:
         with self._lock:
-            return self._listeners.setdefault(thread, queue.Queue())
+            return self._listeners.setdefault(thread, (queue.Queue(), self._process))[0]
 
     def unlisten(self, thread: str) -> None:
         with self._lock:
@@ -234,14 +235,15 @@ class Server:
                 with self._lock:
                     listener = self._listeners.get(thread)
                 if listener:
-                    listener.put(message)
+                    listener[0].put(message)
         with self._lock:  # it stopped: nobody waits for it any more
-            waiting, listeners = list(self._waiting.values()), list(self._listeners.values())
+            waiting = [(done, got) for done, got, run in self._waiting.values() if run is process]
+            listeners = [notes for notes, run in self._listeners.values() if run is process]
         for done, got in waiting:
             got.append(_GONE)
             done.set()
-        for listener in listeners:
-            listener.put(_GONE)
+        for notes in listeners:
+            notes.put(_GONE)
 
     def _answer(self, message: dict) -> None:
         """Approvals are declined (it never asks: approval policy "never"); anything else is refused."""

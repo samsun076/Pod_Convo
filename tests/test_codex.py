@@ -151,3 +151,35 @@ def test_stop_interrupts_the_codex_turn_and_force_stop_leaves_the_shared_app_ser
     client.post(f"/api/episodes/{ID}/chats/{chat['id']}/stop", json={"force": True})
     assert answered(client, 2)["messages"][-1]["stopped"] is True
     assert len(codex.running()) == 1  # other Chats may still be using it
+
+
+def test_the_app_server_still_stops_after_a_failed_resume(quick, done, codex):
+    _, client = done
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    answered(client)
+    wait_for(lambda: not codex.running())  # the Chat went idle, then the app-server stopped
+    codex.set(resume_fails=True)  # Codex no longer has the Chat's thread
+
+    ask(client, "And then?", chat["id"])
+    answered(client, 2)
+
+    assert codex.got("thread/resume")
+    wait_for(lambda: not codex.running())  # nothing still holds it
+
+
+def test_a_request_on_a_new_run_is_not_failed_by_the_old_run_ending(codex, tmp_path):
+    """The app-server is stopping (its linger ran out) just as it is needed again: the old run ending must not fail
+    what the new run is answering."""
+    import time
+
+    from pod_convo.codex import Server
+    codex.set(exit_seconds=0.4, account_seconds=0.8)  # the old one takes a while to stop; answers are slow
+    server = Server(lambda: str(codex.path), tmp_path / "room", linger=0)
+    server.use()
+    server.let_go()  # it starts stopping at once…
+    time.sleep(0.1)
+    server.use()  # …while it is wanted again: a new run starts
+
+    assert server.request("account/read", {})["account"]  # still waiting when the old run ends
+    server.let_go()
+    server.close()

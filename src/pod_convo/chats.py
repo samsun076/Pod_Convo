@@ -338,14 +338,17 @@ class Chats:
                         self._recap(id, chat_id)
                     except (NotFound, OSError, ValueError, claude.HelperFailed):
                         pass  # no Recap this time; the next leave tries again
-                    with self._lock:
+                    with self._lock:  # one lock for both, so a leave right now is never lost
                         self._asking_ai.discard((id, chat_id))
                         if (id, chat_id) not in self._again:
+                            del self._recapping[(id, chat_id)]
                             break
                         self._again.discard((id, chat_id))
             finally:
-                with self._lock:
-                    del self._recapping[(id, chat_id)]
+                with self._lock:  # if it broke on the way (a new writer may be going by now: leave that one be)
+                    if self._recapping.get((id, chat_id)) is event:
+                        del self._recapping[(id, chat_id)]
+                        self._asking_ai.discard((id, chat_id))
                 event.set()
 
         threading.Thread(target=write, daemon=True).start()
@@ -598,6 +601,7 @@ class Chats:
             state.recaps = recaps
             if not state.helper or not state.helper.alive():
                 show(f"Opening {name}…")
+                _drop(state)  # a stopped one still holds Codex's shared app-server until closed
                 state.helper = self._start_helper(id, chat_id, recaps, resume, lost)
             show("Reading the Transcript…")
             return state.helper.ask(told + text, lambda said: show("Writing…", links.draft(said)))
@@ -606,7 +610,7 @@ class Chats:
             try:
                 reply = ask()
             except claude.ResumeFailed:  # the CLI lost this Chat's session: carry on in a new one
-                state.helper = None
+                _drop(state)
                 reply = ask(resume=False, lost=True)
         except _NoAI as missing:
             return _broke(f"Pod_Convo couldn't find {name}.", f"Install {name} and sign in, then ask again.",
@@ -745,6 +749,13 @@ def _started(chat: dict) -> datetime:
 def _shown(item: dict, names: dict[str, str]) -> dict:
     """An answer or Kept answer as people see it: its links and moments with each Speaker's name as it is now."""
     return item | {key: links.named(item[key], names) for key in ("links", "moments") if key in item}
+
+
+def _drop(state: _Open) -> None:
+    """Close the Chat's helper, if any, and forget it."""
+    helper, state.helper = state.helper, None
+    if helper:
+        helper.close()
 
 
 def _heard_recaps(chat: dict) -> dict[str, dict]:
