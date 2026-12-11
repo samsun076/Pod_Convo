@@ -198,3 +198,12 @@ test('a window that never saw the Episode change does not toast its failed card'
   emit('episode', failed) // another window opened its Hub: the same failed card comes again
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
+
+test('a window opened while the Episode works toasts when it breaks, with no live update before', async () => {
+  const finding = { ...base, status: 'working', step: 'speakers', progress: 50, steps_done: ['audio', 'transcript'], can_cancel: false }
+  library = [finding, done]
+  render(<App />)
+  await screen.findByRole('article', { name: base.title })
+  emit('episode', { ...failed, step: 'speakers', steps_done: ['audio', 'transcript'], can_cancel: false })
+  expect(screen.getByRole('status')).toHaveTextContent("Didn't finish: YouTube blocked the download.")
+})

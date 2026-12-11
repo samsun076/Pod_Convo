@@ -94,7 +94,8 @@ export type YouTubeInfo = {
 export async function getEpisode(id: string): Promise<{ episode: Episode; youtube: YouTubeInfo | null } | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}`)
   if (!response.ok) return null
-  const body = await response.json()
+  const body = await response.json().catch(() => null)
+  if (!body?.episode) return null // a bad answer: no Episode
   return { episode: body.episode, youtube: body.youtube ?? null }
 }
 

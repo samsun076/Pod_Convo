@@ -1,7 +1,7 @@
 import { TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import type { Episode } from '@/lib/api'
+import { listEpisodes, type Episode } from '@/lib/api'
 import { onLive } from '@/lib/live'
 import { currentRoute, openHub } from '@/lib/route'
 import { Thumbnail } from './Thumbnail'
@@ -18,6 +18,13 @@ export function EpisodeToast() {
   const [toast, setToast] = useState<Toast | null>(null)
   const seen = useRef(new Map<string, string>()) // the last status each Episode was seen in
   const chatOpened = useRef(new Set<string>())
+
+  // What each Episode was when this window opened, so one that breaks later is a change (live updates win).
+  useEffect(() => {
+    listEpisodes()
+      .then((all) => all.forEach((e) => seen.current.has(e.id) || seen.current.set(e.id, e.status)))
+      .catch(() => {})
+  }, [])
 
   useEffect(
     () =>
