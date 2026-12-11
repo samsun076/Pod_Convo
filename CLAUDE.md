@@ -14,6 +14,7 @@ Local Mac web app: paste a YouTube podcast link → Transcript, Summary, Chat. R
 - Try it without touching real data: `POD_CONVO_SETTINGS_DIR=<temp dir> POD_CONVO_PORT=<port> uv run pod-convo`, with `{"episode_folder": "<temp dir>/Pod_Convo"}` in `<temp dir>/settings.json`.
 - Front end with hot reload: `cd web && npm run dev` (talks to nothing yet; build to see it in the real app).
 - Install like a user: `uv tool install .` → `pod-convo`.
+- Try the install line: `HOME=<temp dir> POD_CONVO_SOURCE=$PWD sh install.sh` (always a throwaway HOME; it builds `~/Applications/Pod_Convo.app`, the launcher, which runs `pod-convo open`).
 
 ## Build
 - First time: `cd web && npm install`.

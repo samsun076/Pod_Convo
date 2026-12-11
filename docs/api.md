@@ -13,7 +13,7 @@ The web app talks to the server **only** through the endpoints below. Anything n
 ## Endpoints
 
 ### `GET /open?token=<token>`
-The opening URL. `pod-convo` prints it at start. The token is new each time the server starts.
+The opening URL. `pod-convo` prints it at start; the launcher opens it. The token is made once and kept in `token` in the settings folder (readable only by the user), so a window left open keeps working after the server restarts.
 - Right token: sets the `pod_convo_token` cookie (HttpOnly, SameSite=Strict) and redirects (`303`) to `/`.
 - Wrong or missing token: `403`.
 
@@ -36,6 +36,11 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `episode` | `<Episode card>` | An Episode was added or changed: status, step, % (each whole percent), error. |
 | `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
 | `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
+| `focus` | `{}` | The launcher was clicked while this window is open: come to the front (see `POST /api/show`). |
+
+Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
+
+When the stream drops and the server doesn't answer, the web app shows the full "Pod_Convo stopped." page, asks again every second, and reloads once the server is back.
 
 ### `GET /api/episodes`
 Every Episode in the library, newest added first. Found by **scanning folders** (`<Episode folder>/<Show>/<Episode>/episode.json`); there is no index file, so a copied-in Episode folder shows up.
@@ -133,6 +138,15 @@ Put a `failed` Episode back in line, **at the end**. It resumes from the step th
 Stop the Episode's work and move its whole folder to the macOS Trash. Only until the Transcript is done.
 - `200` `{}`. An `episode_removed` event follows.
 - `404` no such Episode. `409` its Transcript is done (`can_cancel` is `false`).
+
+### `POST /api/show`
+The launcher was clicked. Any open window is sent a `focus` event.
+
+```json
+{ "windows": 1 }
+```
+
+`windows` is how many are open. The launcher opens a new window only when it is `0`, so clicking twice never makes a second window.
 
 ### `GET /api/problems`
 App-wide problems, to show as a banner on every page until they go away.

@@ -185,6 +185,9 @@
   --text-lock--letter-spacing: -0.025em;
   --text-ask: 15px; /* the Ask box */
   --text-avatar: 9.5px;
+  --text-stopped: 26px; /* "Pod_Convo stopped." */
+  --text-stopped--letter-spacing: -0.025em;
+  --text-stopped--font-weight: 800;
 
   /* radius */
   --radius-sm: calc(var(--radius) * 0.6);
@@ -291,6 +294,12 @@
   --spacing-pulse: 7px; /* the "Working" dot by the tabs */
   --spacing-glow: 520px; /* how far down the thumbnail glow reaches */
   --container-lock: 340px;
+  /* the Stopped page */
+  --spacing-stopped-icon: 56px;
+  --spacing-stopped-note: 6px;
+  --spacing-stopped-gap: 12px;
+  --spacing-stopped-glyph: 24px;
+  --container-stopped: 380px;
   --container-col: 700px;
 
   /* effects */

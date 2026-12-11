@@ -21,6 +21,11 @@ class EventBus:
         for loop, queue in subscribers:
             loop.call_soon_threadsafe(queue.put_nowait, (kind, data))
 
+    def listeners(self) -> int:
+        """How many streams are open: one per open app window or tab."""
+        with self._lock:
+            return len(self._subscribers)
+
     async def stream(self) -> AsyncIterator[str]:
         """SSE text for one client: a `hello` event, then every published event."""
         entry = (asyncio.get_running_loop(), asyncio.Queue())

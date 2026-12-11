@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from pod_convo import settings
 from pod_convo import speech as speech_slot
 from pod_convo.events import EventBus
+from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
@@ -92,6 +93,11 @@ def create_app(
         return await call_next(request)
 
     app.state.events = events
+    working = {"in_line", "working", "waiting"}
+    app.state.idle = Idle(
+        windows=events.listeners,
+        busy=lambda: any(episode["status"] in working for _, episode in library().episodes()),
+    )
 
     @app.get("/api/events")
     async def event_stream() -> StreamingResponse:
@@ -169,6 +175,14 @@ def create_app(
         if not line.cancel(id):
             raise HTTPException(409, "The Transcript is done, so it can't be cancelled")
         return {}
+
+    @app.post("/api/show")
+    def show() -> dict:
+        """The launcher was clicked. Any open window comes forward; the launcher opens one only if none is."""
+        windows = events.listeners()
+        if windows:
+            events.publish("focus", {})
+        return {"windows": windows}
 
     @app.get("/api/problems")
     def problems() -> dict:

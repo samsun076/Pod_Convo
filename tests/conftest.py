@@ -25,6 +25,11 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+@pytest.fixture
+def free_port() -> int:
+    return _free_port()
+
+
 def video(id="1bR0gtecoHU", **overrides) -> dict:
     """yt-dlp `-J` output for one public English video, as YouTube sends it today."""
     meta = {
