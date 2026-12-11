@@ -23,7 +23,8 @@ from pod_convo import settings
 from pod_convo import names, speakers, summary
 from pod_convo import speech as speech_slot
 from pod_convo import sponsorblock as sponsorblock_api
-from pod_convo.chats import FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
+from pod_convo.chats import AI_NAMES, FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
+from pod_convo.disk import Disk
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
@@ -32,7 +33,7 @@ from pod_convo.line import Line, Mac, Step, waits_for_models
 from pod_convo.mac import Mac as RealMac
 from pod_convo.models import Models
 from pod_convo.speech import Engine
-from pod_convo.steps import AI, SO_FAR, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript, WriteSummary
+from pod_convo.steps import AI, SO_FAR, SUMMARY_SECONDS, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript, WriteSummary
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -199,12 +200,54 @@ def create_app(
         events.publish("problems", {"problems": all_problems()})
 
     def all_problems() -> list[dict]:
-        return updates.problems() + models.problems()
+        return disk.problems() + models.problems() + updates.problems() + ai_problems()
+
+    def ai_problems() -> list[dict]:
+        """A banner while Summaries (and Speaker names) wait for an AI to be signed in or set up. A usage limit
+        shows only in the Summary tab."""
+        found: dict[str, dict] = {}
+        for _, episode in library().episodes():
+            wait = ai_wait(episode)
+            if wait and wait[0] == "signed_out":
+                name = AI_NAMES.get(wait[1], wait[1])
+                found.setdefault(f"signed_out {wait[1]}", {
+                    "id": "ai_signed_out", "ai": wait[1], "message": f"{name} is signed out.",
+                    "advice": "Summaries wait until you sign in, then carry on by themselves.", "button": "Sign in",
+                    "details": (episode.get("waiting_for_ai") or {}).get("details") or ""})
+            elif wait:
+                found.setdefault("no_ai", {
+                    "id": "no_ai", "ai": None, "message": "No AI is set up.",
+                    "advice": "Summaries wait until you set one up, then carry on by themselves.",
+                    "button": "Open Settings", "details": (episode.get("waiting_for_ai") or {}).get("details") or ""})
+        return list(found.values())
+
+    def ai_wait(episode: dict) -> tuple[str, str | None] | None:
+        wait = episode.get("waiting_for_ai") or {}
+        if episode["status"] == "waiting_ai" and wait.get("reason") in ("signed_out", "no_ai"):
+            return wait["reason"], wait.get("ai")
+        return None
+
+    ai_waits: dict[str, tuple | None] = {}  # Episode id → what it waits for, as last seen
+
+    def episode_saved(episode: dict) -> None:
+        """The banner changes when an Episode starts or stops waiting for an AI."""
+        now = ai_wait(episode)
+        if ai_waits.get(episode["id"]) != now:
+            ai_waits[episode["id"]] = now
+            problems_changed()
 
     updates = Updates(youtube, settings_dir, events, changed=problems_changed)
 
     def library() -> Library:
         return Library(settings.episode_folder(settings_dir))
+
+    def free_bytes() -> int:
+        pretend = os.environ.get("POD_CONVO_FREE_GB_FILE")  # debug only: a file holding how many GB are free
+        if pretend:
+            return int(float(Path(pretend).read_text().strip() or 0) * 1e9)
+        return mac.free_bytes(settings.episode_folder(settings_dir))
+
+    disk = Disk(free_bytes, lambda: str(settings.episode_folder(settings_dir)), problems_changed)
 
     room = settings_dir / "ai-room"
     def given(cli: str) -> Callable[[], str | None]:
@@ -244,12 +287,16 @@ def create_app(
             MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio, lambda: models.ready()),
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio, lambda: models.ready()),
             GuessNames(ai, names_changed),
-            WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments),
+            WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments,
+                         float(os.environ.get("POD_CONVO_SUMMARY_SECONDS", SUMMARY_SECONDS))),
         ]
-    line = Line(library, steps, events, mac, models_ready=lambda: models.ready())
+    line = Line(library, steps, events, mac, models_ready=lambda: models.ready(), room=disk.room,
+                room_seconds=float(os.environ.get("POD_CONVO_DISK_CHECK_SECONDS", 60)), saved=episode_saved)
 
     def fetch_model(part: str, progress: Callable[[float], None]) -> None:
         """Download one model part (see models.PARTS, and "best"), resuming."""
+        if os.environ.get("POD_CONVO_FAIL_MODELS") == "1":  # debug only: every model download fails
+            raise OSError("Forced to fail by POD_CONVO_FAIL_MODELS=1 (debug switch).")
         if part in speech_slot.MODELS:
             speech_slot.download(settings_dir, part, progress)
         elif part == "helper":
@@ -566,17 +613,20 @@ def create_app(
         if to.exists() and not to.is_dir():
             raise HTTPException(422, "That's a file, not a folder.")
         old = library()
-        with adding, line.held() as still:
+        originals: list[Path] = []
+        # Nothing starts, no Episode is added and no Chat or Kept answer is written while the Episodes move.
+        with adding, line.held() as still, chats.held():
             if not still or any(episode["status"] in working for _, episode in old.episodes()):
                 raise HTTPException(409, "An Episode is being processed. Move the folder once it's done.")
             if to.resolve() != old.root.resolve():
                 try:
-                    old.move(to)
+                    originals = old.move(to)
                 except OSError as error:
                     raise HTTPException(500, f"Couldn't move the Episodes: {error.strerror or error}. "
                                              "Nothing was deleted.")
-                settings.save(settings_dir, episode_folder=str(to))
-        return settings_view()
+                settings.save(settings_dir, episode_folder=str(to))  # in use from here on; then the old copies go
+        left = Library.remove_originals(originals)
+        return settings_view() | {"left_behind": [str(folder) for folder in left]}
 
     @app.post("/api/log-folder")
     def open_log_folder() -> dict:
@@ -667,12 +717,14 @@ def create_app(
 
     @app.get("/api/{ai_id}/sign-in")
     def ai_signed_in(ai_id: str) -> dict:
-        """Is that AI (claude, codex) signed in? Null: not installed, or it wouldn't say."""
-        signed_in = engine(ai_id).signed_in()
+        """Is that AI (claude, codex) signed in? Null: not installed, or it wouldn't say. Not installed: its official
+        one-line install, for the user to run."""
+        found = engine(ai_id)
+        signed_in = found.signed_in()
         if signed_in:  # Speaker names and Summaries waiting for sign-in carry on
             ai.signed_in(ai_id)
             line.wake()
-        return {"signed_in": signed_in}
+        return {"signed_in": signed_in, "installed": found.installed(), "install_command": found.INSTALL_COMMAND}
 
     @app.post("/api/{ai_id}/sign-in")
     def ai_sign_in(ai_id: str) -> dict:
@@ -696,6 +748,20 @@ def create_app(
 
     @app.get("/api/problems")
     def problems() -> dict:
+        return {"problems": all_problems()}
+
+    @app.post("/api/problems/{problem}/fix")
+    def fix_problem(problem: str) -> dict:
+        """A banner's button: Check again (disk_full), Retry (models), Try again (ytdlp_update)."""
+        if problem == "disk_full":
+            disk.room()
+            line.wake()
+        elif problem == "models":
+            models.start()
+        elif problem == "ytdlp_update":
+            threading.Thread(target=updates.now, daemon=True).start()
+        else:
+            raise HTTPException(404, "No such problem")
         return {"problems": all_problems()}
 
     @app.get("/api/setup")

@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, FolderOpen, Power, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ErrorDetails } from '@/components/ErrorDetails'
+import { ErrorMessage } from '@/components/ErrorMessage'
 import { Logo } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -402,6 +403,7 @@ function StorageSection({ settings, moved }: { settings: SettingsData; moved: (s
   type Moving = { state: 'idle' } | { state: 'asking'; folder: string } | { state: 'confirm'; folder: string } | { state: 'moving'; folder: string }
   const [moving, setMoving] = useState<Moving>({ state: 'idle' })
   const [error, setError] = useState<string | null>(null)
+  const [leftBehind, setLeftBehind] = useState<string[]>([])
   const count = settings.episodes === 1 ? '1 Episode' : `${settings.episodes} Episodes`
 
   const move = async (folder: string) => {
@@ -412,6 +414,7 @@ function StorageSection({ settings, moved }: { settings: SettingsData; moved: (s
       setMoving({ state: 'asking', folder })
     } else {
       moved(result.settings)
+      setLeftBehind(result.leftBehind)
       setMoving({ state: 'idle' })
     }
   }
@@ -432,6 +435,18 @@ function StorageSection({ settings, moved }: { settings: SettingsData; moved: (s
           </Button>
         )}
       </Row>
+      {leftBehind.length > 0 && moving.state === 'idle' && (
+        <div className="border-t px-row-x py-row-y">
+          <ErrorMessage
+            heading={false}
+            wait
+            icon={<FolderOpen aria-hidden className="size-icon shrink-0 text-primary" />}
+            message={`Moved. ${leftBehind.length === 1 ? '1 old copy is' : `${leftBehind.length} old copies are`} still in the old folder.`}
+            advice={`Everything is safe in the new folder. Delete the old ${leftBehind.length === 1 ? 'copy' : 'copies'} in Finder when you like.`}
+            details={leftBehind.join('\n')}
+          />
+        </div>
+      )}
       {moving.state !== 'idle' && (
         <form
           className="flex flex-wrap items-center gap-button-gap border-t px-row-x py-row-y"

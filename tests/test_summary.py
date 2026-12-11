@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import pytest
 
 from pod_convo.summary import BadOutput, checked
@@ -274,6 +275,33 @@ def test_bad_output_twice_says_the_summary_didnt_come_out_right_with_retry(opene
     assert summary(client)["theme"] == "Databricks' CEO on where AI is going."
 
 
+def test_an_ai_that_crashes_twice_says_so_not_that_the_summary_came_out_wrong(opened, claude):
+    _, client = opened
+    claude.set(answers=[NAMES, {"crash": True}])
+    add(client, ID)
+
+    wait_for(lambda: status(client, ID)["status"] == "failed")
+
+    error = status(client, ID)["error"]
+    assert (error["message"], error["advice"]) == ("Claude stopped before the Summary was done.",
+                                                   "Press Retry to write it again.")
+    assert "Segmentation fault" in error["details"]
+
+
+def test_an_ai_that_takes_too_long_twice_says_so(start_server, claude, monkeypatch):
+    monkeypatch.setenv("POD_CONVO_SUMMARY_SECONDS", "0.5")  # 10 min, sped up
+    claude.set(answers=[NAMES, {"seconds": 3}])
+    app, base = start_server()
+    with httpx.Client(base_url=base) as client:
+        client.get(f"/open?code={app.state.codes.new()}")
+        add(client, ID)
+
+        wait_for(lambda: status(client, ID)["status"] == "failed", seconds=15)
+
+        error = status(client, ID)["error"]
+        assert error["message"] == "Claude took too long to write the Summary."
+
+
 def test_the_prompt_in_application_support_is_used_instead_of_the_default(opened, claude, settings_dir):
     _, client = opened
     (settings_dir / "summary-prompt.md").write_text("Write like a pirate.")
@@ -299,7 +327,7 @@ def test_signed_out_the_names_and_summary_wait_and_carry_on_by_themselves_once_s
 
     claude.set(answers=[NAMES, SUMMARY])
     claude.forget()
-    assert client.get("/api/claude/sign-in").json() == {"signed_in": True}  # as when the window gets focus
+    assert client.get("/api/claude/sign-in").json()["signed_in"] is True  # as when the window gets focus
 
     wait_for(lambda: status(client, ID)["status"] == "ready")
     assert summary(client)["guests"][0]["name"] == "Ali Ghodsi"

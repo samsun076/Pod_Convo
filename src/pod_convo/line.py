@@ -19,6 +19,7 @@ from pod_convo.library import Library, card
 RESCAN_SECONDS = 30  # also notice copied-in Episode folders now and then
 INTERNET_POLL_SECONDS = 2
 CANCEL_WAIT_SECONDS = 30
+ROOM_CHECK_SECONDS = 60  # while the Mac is almost full, look again this often
 
 
 class Cancelled(Exception):
@@ -90,12 +91,15 @@ class Mac(Protocol):
     def trash(self, path: Path) -> None: ...
     def keep_awake(self): ...  # a context manager
     def online(self) -> bool: ...
+    def free_bytes(self, path: Path) -> int: ...
     def run_in_terminal(self, command: str) -> None: ...
     def show_in_finder(self, path: Path) -> None: ...
 
 
 def waits_for_models(episode: dict) -> bool:
-    return episode["status"] == "waiting" and episode.get("note") == WAITING_FOR_MODELS
+    # `waiting_for` says so; older episode.json files only had the note
+    return episode["status"] == "waiting" and (episode.get("waiting_for") == "models" or
+                                               episode.get("note") == WAITING_FOR_MODELS)
 
 
 def now() -> str:
@@ -104,11 +108,16 @@ def now() -> str:
 
 class Line:
     def __init__(self, library: Callable[[], Library], steps: list[Step], events: EventBus, mac: Mac,
-                 models_ready: Callable[[], bool] = lambda: True) -> None:
+                 models_ready: Callable[[], bool] = lambda: True, room: Callable[[], bool] = lambda: True,
+                 room_seconds: float = ROOM_CHECK_SECONDS, saved: Callable[[dict], None] = lambda episode: None) -> None:
         """`models_ready()`: are the models all downloaded? Episodes waiting for them stay out of line until then
-        (call `wake()` when they become ready)."""
+        (call `wake()` when they become ready). `room()`: is there room on the disk? Asked before each Episode; if
+        not, the whole line pauses and asks again every `room_seconds` (or at `wake()`). `saved(episode)` runs after
+        each episode.json the line saves."""
+        self._saved = saved
         self._library = library
         self._models_ready = models_ready
+        self._room, self._room_seconds = room, room_seconds
         self._steps = steps
         self._events = events
         self._mac = mac
@@ -223,12 +232,19 @@ class Line:
                 self._wake.wait(RESCAN_SECONDS)
                 self._wake.clear()
                 continue
+            paused = False
             try:
-                self._process(*picked)
+                if self._room():
+                    self._process(*picked)
+                else:
+                    paused = True
             finally:
                 with self._lock:
                     self._current, self._working = None, None
                     self._idle.set()
+            if paused:  # the Mac is almost full: nothing starts until there is room again
+                self._wake.wait(self._room_seconds)
+                self._wake.clear()
 
     def _next(self) -> tuple[Path, dict] | None:
         """The Episode that was put in line first and still has steps to do."""
@@ -239,7 +255,9 @@ class Line:
                 if episode["status"] not in ("failed", "waiting_ai")
                 and (models_ready or not waits_for_models(episode))
                 and episode["id"] not in self._cancelling
-                and any(step.id not in episode.get("steps_done", []) for step in self._steps)
+                # steps to do, or all done but not saved as ready (stopped between those two saves)
+                and (any(step.id not in episode.get("steps_done", []) for step in self._steps)
+                     or episode["status"] != "ready")
             ]
             if not waiting:
                 return None
@@ -264,11 +282,12 @@ class Line:
         episode.setdefault("steps_done", [])
         for step in self._steps:
             if step.id in episode["steps_done"]:
+                step.after_done(Job(folder, episode, progress, cancelled))  # in case a stop came before it ran
                 continue
             job = Job(folder, episode, progress, cancelled)
             while True:
                 if not self._change(folder, episode, cancelled, status="working", step=step.id, progress=0, note=None,
-                                    error=None, waiting_for_ai=None):
+                                    error=None, waiting_for_ai=None, waiting_for=None):
                     return
                 try:
                     with self._mac.keep_awake():
@@ -280,7 +299,8 @@ class Line:
                     if not self._wait_until(self._mac.online, folder, episode, cancelled):
                         return
                 except WaitForModels:
-                    self._change(folder, episode, cancelled, status="waiting", progress=None, note=WAITING_FOR_MODELS)
+                    self._change(folder, episode, cancelled, status="waiting", progress=None, note=WAITING_FOR_MODELS,
+                                 waiting_for="models")
                     return
                 except WaitForAI as waiting:
                     self._change(folder, episode, cancelled, status="waiting_ai", progress=None, note=None,
@@ -336,3 +356,4 @@ class Line:
     def _save(self, folder: Path, episode: dict) -> None:
         Library.save(folder, episode)
         self._events.publish("episode", card(episode))
+        self._saved(episode)

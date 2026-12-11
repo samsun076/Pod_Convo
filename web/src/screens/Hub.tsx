@@ -2,7 +2,7 @@ import { ArrowLeft, Bookmark, Check, ChevronRight, Clock, Pencil, RotateCw, Spar
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
 import { ChatPane, type AskAbout } from '@/components/ChatPane'
-import { ErrorDetails } from '@/components/ErrorDetails'
+import { ErrorMessage } from '@/components/ErrorMessage'
 import { Progress } from '@/components/Progress'
 import { SummaryView } from '@/components/SummaryView'
 import { TimeChip } from '@/components/TimeChip'
@@ -320,6 +320,7 @@ export function Hub({
           <ChatPane
             id={id}
             open={transcript.done}
+            broke={episode?.status === 'failed'}
             player={player}
             kept={kept}
             starters={summary?.starters}
@@ -394,23 +395,23 @@ function SummaryTab({
 function ErrorBox({ episode, onChange }: { episode: Episode; onChange: (episode: Episode) => void }) {
   const error = episode.error!
   return (
-    <section className="rounded-xl bg-red-soft p-error-pad shadow-error">
-      <h2 className="flex items-center gap-note-gap font-display text-error-title">
-        <TriangleAlert aria-hidden className="size-icon shrink-0 text-destructive" />
-        {error.message}
-      </h2>
-      <p className="mt-meta-gap mb-error-gap text-muted-foreground">{error.advice}</p>
-      <Button
-        size="sm"
-        variant="destructive"
-        onClick={() => retryEpisode(episode.id).then((retried) => retried && onChange(retried))}
-        className="h-small-button-height px-small-button-x"
-      >
-        <RotateCw aria-hidden className="size-icon-sm" />
-        Retry
-      </Button>
-      <ErrorDetails details={error.details} />
-    </section>
+    <ErrorMessage
+      icon={<TriangleAlert aria-hidden className="size-icon shrink-0 text-destructive" />}
+      message={error.message}
+      advice={error.advice}
+      details={error.details}
+      button={
+        <Button
+          size="sm"
+          variant="destructive"
+          onClick={() => retryEpisode(episode.id).then((retried) => retried && onChange(retried))}
+          className="h-small-button-height px-small-button-x"
+        >
+          <RotateCw aria-hidden className="size-icon-sm" />
+          Retry
+        </Button>
+      }
+    />
   )
 }
 
@@ -424,45 +425,38 @@ function WaitingBox({ wait }: { wait: AIWait }) {
     const when = wait.resets_at
       ? `${ai}'s limit resets at ${resetTime(wait.resets_at)}. Your Summary will continue then.`
       : `${ai} hit its usage limit. Your Summary will continue once it resets.`
-    return (
-      <section role="status" aria-label={when} className="rounded-xl bg-soft p-error-pad shadow-wait">
-        <h2 className="flex items-center gap-note-gap font-display text-error-title">
-          <Clock aria-hidden className="size-icon shrink-0 text-primary" />
-          {when}
-        </h2>
-      </section>
-    )
+    return <ErrorMessage wait icon={<Clock aria-hidden className="size-icon shrink-0 text-primary" />} message={when} />
   }
   const signedOut = wait.reason === 'signed_out'
-  const title = signedOut ? `Your Summary is waiting for ${ai}.` : 'Your Summary is waiting for an AI.'
   return (
-    <section role="status" aria-label={title} className="rounded-xl bg-soft p-error-pad shadow-wait">
-      <h2 className="flex items-center gap-note-gap font-display text-error-title">
-        <Sparkles aria-hidden className="size-icon shrink-0 text-primary" />
-        {title}
-      </h2>
-      <p className="mt-meta-gap mb-error-gap text-muted-foreground">
-        {signedOut
+    <ErrorMessage
+      wait
+      icon={<Sparkles aria-hidden className="size-icon shrink-0 text-primary" />}
+      message={signedOut ? `Your Summary is waiting for ${ai}.` : 'Your Summary is waiting for an AI.'}
+      advice={
+        signedOut
           ? `${ai} is signed out. Sign in and the Summary and Speaker names carry on by themselves.`
-          : 'Set up an AI to get your Summary. It carries on by itself.'}
-      </p>
-      <div className="flex items-center gap-note-gap">
-        {signedOut && (
-          <Button size="sm" onClick={signIn.signIn} className="h-small-button-height px-small-button-x">
-            Sign in
+          : 'Set up an AI to get your Summary. It carries on by itself.'
+      }
+      details={wait.details}
+      button={
+        <>
+          {signedOut && (
+            <Button size="sm" onClick={signIn.signIn} className="h-small-button-height px-small-button-x">
+              Sign in
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant={signedOut ? 'ghost' : 'default'}
+            onClick={openSettings}
+            className="h-small-button-height px-small-button-x"
+          >
+            Open Settings
           </Button>
-        )}
-        <Button
-          size="sm"
-          variant={signedOut ? 'ghost' : 'default'}
-          onClick={openSettings}
-          className="h-small-button-height px-small-button-x"
-        >
-          Open Settings
-        </Button>
-      </div>
-      {wait.details && <ErrorDetails details={wait.details} />}
-    </section>
+        </>
+      }
+    />
   )
 }
 

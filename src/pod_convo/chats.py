@@ -9,6 +9,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -224,6 +225,13 @@ class Chats:
 
     # ── the API ──
 
+    @contextmanager
+    def held(self):
+        """While inside, no Chat or Kept answer is written (the Episode folder is moving). Writes wait, then go to
+        wherever the Episode is by then."""
+        with self._writing:
+            yield
+
     def all(self, id: str) -> list[dict]:
         folder, _ = self._episode(id)
         found = [chat for _, chat in self._files(folder)]
@@ -245,6 +253,7 @@ class Chats:
                 "continued_from": {"id": old["id"], "name": old["name"]} if old else None, "recap": None,
                 "messages": [], **({"topic": topic} if topic else {})}
         with self._writing:
+            folder, episode = self._episode(id, open_only=True)  # where it is now, if the Episode folder just moved
             self._save(_free_path(folder / "chats", f"{started:%Y-%m-%d %H-%M-%S}", chat["name"]), chat, episode)
         return self._ask(id, chat["id"], text)
 
@@ -260,6 +269,11 @@ class Chats:
             path, chat = self._find(folder, chat_id)
             chat["name"] = _name(name)
             new = _free_path(path.parent, path.name[:19], chat["name"], path)
+            if new != path and new.exists() and new.samefile(path):  # only the case changed (macOS ignores case)
+                for old, renamed in ((path.with_suffix(".md"), new.with_suffix(".md")), (path, new)):
+                    if old.exists():
+                        old.rename(renamed)
+                path = new
             self._save(new, chat, episode)
             if new != path:
                 path.unlink(missing_ok=True)
@@ -639,6 +653,10 @@ class Chats:
         elif reply.problem == "usage_limit":
             when = f" It resets at {_reset_time(reply.resets_at)}." if reply.resets_at else ""
             message |= _broke(f"{name} hit its usage limit.{when}", "Ask again then.", reply.error, "usage_limit")
+        elif reply.problem == "too_big":
+            message |= _broke(f"This Transcript is too big for {name}.",
+                              "Pick a model with more room in Settings › AI, or start a Chat with another AI.",
+                              reply.error, "too_big")
         elif reply.error:
             message |= _broke(f"{name} couldn't answer.", "Ask again in a moment.", reply.error)
         return message
@@ -732,7 +750,7 @@ def _free_path(folder: Path, started: str, name: str, own: Path | None = None) -
     """`<folder>/<started> <name>.json`, with " 2", " 3"… added if another Chat has that file already."""
     base = f"{started} {safe_name(name, NAME_LENGTH)}"
     path, n = folder / f"{base}.json", 1
-    while path.exists() and path != own:
+    while path.exists() and path != own and not (own and own.exists() and path.samefile(own)):
         n += 1
         path = folder / f"{base} {n}.json"
     return path

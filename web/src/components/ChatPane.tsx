@@ -16,7 +16,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Answer } from '@/components/Answer'
-import { ErrorDetails } from '@/components/ErrorDetails'
+import { ErrorMessage } from '@/components/ErrorMessage'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
@@ -35,6 +35,7 @@ import {
   type Topic,
 } from '@/lib/api'
 import { clock } from '@/lib/format'
+import { openSettings } from '@/lib/route'
 import type { Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import type { Player } from '@/lib/player'
@@ -73,9 +74,11 @@ export function ChatPane({
   kept,
   starters,
   askAbout,
+  broke = false,
 }: {
   id: string
   open: boolean
+  broke?: boolean // the Episode failed before its Transcript was done
   player: Player
   kept: Kept
   starters?: string[] | null
@@ -87,6 +90,7 @@ export function ChatPane({
   const [fresh, setFresh] = useState<Fresh | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [notDeleted, setNotDeleted] = useState<string | null>(null) // the Chat that couldn't be deleted
   const chat = fresh ? null : (chats.find((c) => c.id === currentId) ?? chats[0] ?? null)
   const setChat = (got: Chat) => setChats((now) => upsert(now, got, true))
   const box = useRef<HTMLTextAreaElement>(null)
@@ -133,7 +137,7 @@ export function ChatPane({
     if (askAbout) box.current?.focus()
   }, [askAbout])
 
-  if (!open) return <ChatLocked />
+  if (!open) return <ChatLocked broke={broke} />
 
   const startNew = (ai?: string) => {
     setFresh({ ai })
@@ -159,7 +163,12 @@ export function ChatPane({
   }
   const remove = async () => {
     setDeleting(false)
-    if (!chat || !(await deleteChat(id, chat.id))) return
+    if (!chat) return
+    if (!(await deleteChat(id, chat.id))) {
+      setNotDeleted(chat.id)
+      return
+    }
+    setNotDeleted(null)
     setChats((now) => now.filter((c) => c.id !== chat.id))
     setCurrentId(null)
   }
@@ -199,7 +208,9 @@ export function ChatPane({
   // Signed out: the box below says so, so an answer that just said the same isn't shown twice.
   const messages = signIn.signedIn === false && lastKind === 'signed_out' ? chat!.messages.slice(0, -1) : chat?.messages
   const signInNote =
-    signIn.signedIn === false ? (
+    signIn.missing !== null ? (
+      <NotInstalledBox ai={ai} command={signIn.missing} onCheck={() => void check()} />
+    ) : signIn.signedIn === false ? (
       <SignInBox ai={ai} onSignIn={signIn.signIn} />
     ) : signIn.back ? (
       <p className="mb-chat-status-bottom flex items-center gap-note-gap text-chat-status text-muted-foreground">
@@ -229,6 +240,22 @@ export function ChatPane({
         <ContextRing context={chat?.context} ai={ai} />
       </div>
       {deleting && chat && <DeleteBox name={chat.name} onCancel={() => setDeleting(false)} onDelete={() => void remove()} />}
+      {notDeleted && notDeleted === chat?.id && (
+        <div className="shrink-0 px-col-x pt-msgs-top">
+          <ErrorMessage
+            heading={false}
+            className="mx-auto max-w-col"
+            icon={<TriangleAlert aria-hidden className="size-icon shrink-0 text-destructive" />}
+            message="Pod_Convo couldn't delete this Chat."
+            advice="It's still here. Try again in a moment."
+            button={
+              <Button size="sm" variant="destructive" onClick={() => setDeleting(true)} className="h-small-button-height px-small-button-x">
+                Delete
+              </Button>
+            }
+          />
+        </div>
+      )}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto flex min-h-full max-w-col flex-col px-col-x pt-msgs-top pb-msgs-bottom">
           {continued && (
@@ -269,7 +296,7 @@ export function ChatPane({
                 )}
               </p>
               {signInNote}
-              {signIn.signedIn !== false && (
+              {signIn.signedIn !== false && signIn.missing === null && (
                 <ul aria-label="Starter questions" className="mt-starters-top flex flex-col gap-starters-gap">
                   {(starters?.length ? starters : PLAIN_STARTERS).map((question) => (
                     <li key={question}>
@@ -301,6 +328,7 @@ export function ChatPane({
                   const question = chat.messages.slice(0, i).findLast((m) => m.role === 'user')
                   if (question) void send(question.text, false)
                 }}
+                onSignIn={signIn.signIn}
               />
             ))
           )}
@@ -695,22 +723,49 @@ function DeleteBox({ name, onCancel, onDelete }: { name: string; onCancel: () =>
   )
 }
 
+/** No `claude` (or `codex`) on this Mac: its official one-line install, with Copy, and Check again. The app never
+ * installs someone else's tool. */
+function NotInstalledBox({ ai, command, onCheck }: { ai: string; command: string; onCheck: () => void }) {
+  return (
+    <ErrorMessage
+      heading={false}
+      wait
+      className="mb-answer-bottom"
+      icon={<Bot aria-hidden className="size-icon shrink-0 text-primary" />}
+      message={`Pod_Convo couldn't find ${ai}.`}
+      advice="Install it with this line in Terminal, then Check again."
+      button={
+        <>
+          <code className="min-w-0 flex-1 truncate rounded-md bg-background px-details-pad py-meta-gap font-mono text-details">
+            {command}
+          </code>
+          <CopyButton text={command} />
+          <Button size="sm" onClick={onCheck} className="h-small-button-height shrink-0 px-small-button-x">
+            Check again
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
 /** "Claude isn't signed in." Sign in opens Terminal running the real `claude auth login` (or `codex login`); never our
  * own login. */
 function SignInBox({ ai, onSignIn }: { ai: string; onSignIn: () => void }) {
   return (
-    <div role="status" className="mb-answer-bottom rounded-xl bg-soft p-error-pad shadow-wait">
-      <p className="flex items-center gap-note-gap font-semibold">
-        <Bot aria-hidden className="size-icon shrink-0 text-primary" />
-        {ai} isn't signed in.
-      </p>
-      <p className="mt-meta-gap mb-error-gap text-muted-foreground">
-        Sign in in the Terminal window that opens. Pod_Convo notices by itself.
-      </p>
-      <Button size="sm" onClick={onSignIn} className="h-small-button-height px-small-button-x">
-        Sign in
-      </Button>
-    </div>
+    <ErrorMessage
+      heading={false}
+      wait
+      className="mb-answer-bottom"
+      icon={<Bot aria-hidden className="size-icon shrink-0 text-primary" />}
+      message={`${ai} isn't signed in.`}
+      advice="Sign in in the Terminal window that opens. Pod_Convo notices by itself."
+      button={
+        <Button size="sm" onClick={onSignIn} className="h-small-button-height px-small-button-x">
+          Sign in
+        </Button>
+      }
+    />
   )
 }
 
@@ -730,6 +785,7 @@ function Message({
   onKeep,
   onLetGo,
   onRetry,
+  onSignIn,
 }: {
   message: ChatMessage
   player: Player
@@ -737,6 +793,7 @@ function Message({
   onKeep: () => void
   onLetGo: (kept: string) => void
   onRetry: () => void
+  onSignIn: () => void
 }) {
   if (message.role === 'user') {
     return (
@@ -751,15 +808,31 @@ function Message({
     )
   }
   if (message.error) {
+    const { kind } = message.error
+    // One main button: Sign in · Open Settings (too big) · none (a usage limit: ask again once it resets) · Retry.
+    const small = 'h-small-button-height px-small-button-x'
+    const button =
+      kind === 'signed_out' ? (
+        <Button size="sm" onClick={onSignIn} className={small}>Sign in</Button>
+      ) : kind === 'too_big' ? (
+        <Button size="sm" onClick={openSettings} className={small}>Open Settings</Button>
+      ) : kind === 'usage_limit' ? undefined : (
+        <Button size="sm" variant="destructive" onClick={onRetry} className={small}>
+          <RotateCw aria-hidden className="size-icon-sm" />
+          Retry
+        </Button>
+      )
     return (
-      <div className="mb-answer-bottom rounded-xl bg-red-soft p-error-pad shadow-error">
-        <p className="flex items-center gap-note-gap font-semibold">
-          <TriangleAlert aria-hidden className="size-icon shrink-0 text-destructive" />
-          {message.error.message}
-        </p>
-        <p className="mt-meta-gap text-muted-foreground">{message.error.advice}</p>
-        <ErrorDetails details={message.error.details} />
-      </div>
+      <ErrorMessage
+        heading={false}
+        wait={kind === 'signed_out' || kind === 'usage_limit'}
+        className="mb-answer-bottom"
+        icon={<TriangleAlert aria-hidden className="size-icon shrink-0 text-destructive" />}
+        message={message.error.message}
+        advice={message.error.advice}
+        button={button}
+        details={message.error.details}
+      />
     )
   }
   return (
@@ -840,7 +913,7 @@ function Moments({ moments, player }: { moments: TimeLink[]; player: Player }) {
 }
 
 /** Chat isn't open yet (spec §9: locked while the Transcript is being made). */
-function ChatLocked() {
+function ChatLocked({ broke }: { broke: boolean }) {
   return (
     <>
       <ChatHeader name="Chat" />
@@ -848,8 +921,14 @@ function ChatLocked() {
         <div className="grid size-lock-icon place-items-center rounded-pill bg-card2">
           <Lock aria-hidden className="size-icon" />
         </div>
-        <h2 className="font-display text-lock text-foreground">Chat opens when the Transcript is done.</h2>
-        <p className="max-w-lock">As soon as it is, you can start asking. The Summary keeps writing in the background.</p>
+        <h2 className="font-display text-lock text-foreground">
+          {broke ? 'No Chat for this Episode yet.' : 'Chat opens when the Transcript is done.'}
+        </h2>
+        <p className="max-w-lock">
+          {broke
+            ? 'Chat needs the Transcript. Retry on the left.'
+            : 'As soon as it is, you can start asking. The Summary keeps writing in the background.'}
+        </p>
       </div>
       <div className="shrink-0 pb-composer-bottom">
         <div className="mx-auto max-w-col px-col-x">

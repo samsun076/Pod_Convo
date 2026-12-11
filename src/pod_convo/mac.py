@@ -1,6 +1,7 @@
 """The Mac edge: the Trash, keeping the Mac awake, whether the internet is there, Finder and Terminal."""
 
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -45,6 +46,12 @@ class Mac:
             return True
         except OSError:
             return False
+
+    def free_bytes(self, path: Path) -> int:
+        """Bytes free on the disk that holds `path` (or the nearest folder above it that is there)."""
+        while not path.exists() and path != path.parent:
+            path = path.parent
+        return shutil.disk_usage(path).free
 
     def show_in_finder(self, path: Path) -> None:
         """Open a Finder window with `path` picked (or its folder, if it isn't there yet)."""

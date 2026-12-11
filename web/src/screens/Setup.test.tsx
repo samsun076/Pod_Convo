@@ -51,6 +51,12 @@ test('the first open shows the Setup page once, with Tools, Models and AI', asyn
   expect(within(row('Models')).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '47')
 })
 
+test('the first open shows the Setup page even when it opens on another page, like Settings', async () => {
+  location.hash = '#/settings'
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Let’s get you set up.' })).toBeInTheDocument()
+})
+
 test('Go to Home works at once, while the models still download', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: 'Go to Home' }))
@@ -91,6 +97,20 @@ test('the AI row finds Claude signed out: Sign in, or use an API key instead', a
   expect(location.hash).toBe('#/settings')
 })
 
+test('with Claude signed out and Codex signed in, the AI row shows the signed-in one', async () => {
+  signedIn = false
+  setup = { ...setup, ais: [{ id: 'claude', name: 'Claude', installed: true }, { id: 'codex', name: 'Codex', installed: true }] }
+  const fetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+    url === '/api/codex/sign-in'
+      ? new Response(JSON.stringify({ signed_in: true, installed: true }), { headers: { 'content-type': 'application/json' } })
+      : fetch(url, init),
+  )
+  render(<App />)
+  const ai = await screen.findByRole('listitem', { name: 'AI' })
+  expect(await within(ai).findByText('Codex is signed in. Summaries and Chat are ready.')).toBeInTheDocument()
+})
+
 test('with no AI on this Mac: the official install command, Copy, and Check again', async () => {
   setup = { ...setup, ais: [{ id: 'claude', name: 'Claude', installed: false }, { id: 'codex', name: 'Codex', installed: false }] }
   const copied: string[] = []
@@ -112,12 +132,12 @@ test('a failed model download shows a banner on every page, with Retry', async (
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') posted.push(url)
     const body = url === '/api/problems'
-      ? { problems: [{ id: 'models', message: 'Pod_Convo couldn’t download its models.', advice: 'Check your internet, then Retry.', details: 'x' }] }
+      ? { problems: [{ id: 'models', message: 'Pod_Convo couldn’t download its models.', advice: 'Check your internet, then Retry.', button: 'Retry', details: 'x' }] }
       : url === '/api/episodes' ? { episodes: [] } : {}
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
   })
   render(<App />)
   const banner = await screen.findByRole('alert')
   fireEvent.click(within(banner).getByRole('button', { name: 'Retry' }))
-  await vi.waitFor(() => expect(posted).toContain('/api/models/retry'))
+  await vi.waitFor(() => expect(posted).toContain('/api/problems/models/fix'))
 })

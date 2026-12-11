@@ -48,7 +48,9 @@ export function aiName(id: string): string {
 }
 
 /** Something wrong with the whole app, shown as a banner on every page. */
-export type Problem = { id: string; message: string; advice: string; details: string }
+/** An app-wide problem, shown as a banner on every page until it's fixed. `button`: its one button's words. `ai`: the
+ * AI a sign-in problem is about. */
+export type Problem = { id: string; message: string; advice: string; button: string; details: string; ai?: string | null }
 
 export type AddResult =
   | { kind: 'added'; episode: Episode }
@@ -119,6 +121,12 @@ export async function cancelEpisode(id: string): Promise<boolean> {
 export async function listProblems(): Promise<Problem[]> {
   const response = await fetch('/api/problems').catch(() => null)
   return response?.ok ? (await response.json()).problems : []
+}
+
+/** A banner's button: Check again (disk_full), Retry (models), Try again (ytdlp_update). Gives the problems now. */
+export async function fixProblem(id: string): Promise<Problem[] | null> {
+  const response = await fetch(`/api/problems/${encodeURIComponent(id)}/fix`, { method: 'POST' }).catch(() => null)
+  return response?.ok ? (await response.json()).problems : null
 }
 
 /** A checked link back to the moment: the Transcript line's start, its Speaker (id, and name as it is now) and a short quote. */
@@ -239,10 +247,14 @@ export async function stopChat(id: string, chat: string, force = false): Promise
   }).catch(() => null)
 }
 
-/** Is the user's `claude` or `codex` (`ai`) signed in? Null: not installed, or no answer. */
-export async function aiSignedIn(ai: string): Promise<boolean | null> {
+/** Is the user's `claude` or `codex` (`ai`) signed in? `signed_in` null: not installed, or it wouldn't say. Not
+ * installed: its official one-line install. Null: no answer. */
+export type SignInCheck = { signed_in: boolean | null; installed: boolean; install_command: string }
+export async function aiSignedIn(ai: string): Promise<SignInCheck | null> {
   const response = await fetch(`/api/${encodeURIComponent(ai)}/sign-in`).catch(() => null)
-  return response?.ok ? (await response.json()).signed_in : null
+  if (!response?.ok) return null
+  const got = await response.json()
+  return { signed_in: got.signed_in ?? null, installed: got.installed ?? true, install_command: got.install_command ?? '' }
 }
 
 /** Open macOS Terminal running the real `claude auth login` or `codex login`. */
@@ -411,11 +423,17 @@ export async function changeSettings(change: SettingsChange): Promise<Settings |
 }
 
 /** Move every Episode to a new Episode folder. `error`: why it didn't (nothing was deleted). */
-export async function moveEpisodeFolder(folder: string): Promise<{ settings: Settings } | { error: string }> {
+/** Move every Episode to a new Episode folder. `leftBehind`: old copies (after a move to another disk) that couldn't
+ * be removed; the Episodes are all safe in the new folder. */
+export async function moveEpisodeFolder(
+  folder: string,
+): Promise<{ settings: Settings; leftBehind: string[] } | { error: string }> {
   const response = await fetch('/api/settings/episode-folder', { method: 'POST', ...json({ folder }) }).catch(() => null)
   if (!response) return { error: SERVER_DOWN }
   const body = await response.json().catch(() => ({}))
-  return response.ok ? { settings: body } : { error: typeof body.detail === 'string' ? body.detail : SERVER_DOWN }
+  if (!response.ok) return { error: typeof body.detail === 'string' ? body.detail : SERVER_DOWN }
+  const { left_behind: leftBehind = [], ...settings } = body
+  return { settings, leftBehind }
 }
 
 export async function getSummaryPrompt(): Promise<SummaryPrompt | null> {

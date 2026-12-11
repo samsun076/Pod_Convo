@@ -329,7 +329,7 @@ test('an empty Home shows the heading, the paste box and how it works in 3 boxes
 
 test('while the very first Episode is made, Home shows it big with While you wait tips', async () => {
   library = [card('lego', 'Acquired', { status: 'working', step: 'transcript', progress: 46, can_cancel: true, opened: null })]
-  gets['/api/settings'] = { default_ai: 'claude', ais: [{ id: 'claude', name: 'Claude (my login)', set_up: true }], episode_folder: '/Users/me/Pod_Convo' }
+  gets['/api/settings'] = { default_ai: 'claude', ais: [{ id: 'claude', name: 'Claude (my login)', set_up: true }], episode_folder: '/Users/me/Pod_Convo', models_download: { state: 'ready' } }
   render(<App />)
 
   const first = await screen.findByRole('region', { name: 'Your first Episode' })
@@ -343,10 +343,19 @@ test('while the very first Episode is made, Home shows it big with While you wai
   ])
   expect(await within(tips).findByText('Claude (my login) is set up')).toBeInTheDocument()
   expect(within(tips).getByText('Episodes saved to ~/Pod_Convo')).toBeInTheDocument()
+  expect(within(tips).getByText('Models ready')).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Acquired' })).not.toBeInTheDocument()
 
   fireEvent.click(within(first).getByRole('button', { name: 'Open it now' }))
   expect(location.hash).toBe('#/episode/lego')
+})
+
+test('a first Episode waiting for the models says so in one sentence', async () => {
+  library = [card('lego', 'Acquired', { status: 'waiting', step: 'transcript', note: 'Waiting for models…', progress: null, can_cancel: true, opened: null })]
+  render(<App />)
+  const first = await screen.findByRole('region', { name: 'Your first Episode' })
+  expect(first).toHaveTextContent("Waiting for models… Chat opens when it's done.")
+  expect(first).not.toHaveTextContent('….')
 })
 
 test('a toast says when Chat opens, and another when the Episode is ready', async () => {

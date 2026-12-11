@@ -107,7 +107,7 @@ class Reply:
     session_id: str | None = None
     error: str | None = None  # the CLI's own words when `is_error` (not the result subtype: spec §8)
     stopped: bool = False  # cut short by `interrupt()`
-    problem: str | None = None  # with `error`: "signed_out" or "usage_limit"
+    problem: str | None = None  # with `error`: "signed_out", "usage_limit" or "too_big" (the Transcript doesn't fit)
     resets_at: float | None = None  # usage limit: when it lifts (Unix time), if the CLI said
     used: int | None = None  # tokens the session holds after this answer (its last API call: what went in and out)
     size: int | None = None  # tokens the AI can hold (its context window), if the CLI said
@@ -192,10 +192,13 @@ class Helper:
                         raise ResumeFailed(str(message.get("errors") or message.get("result") or message))
                     else:
                         reply.error = str(message.get("result") or message.get("errors") or message)
-                        if refused == "authentication_failed" or message.get("api_error_status") == 401:
+                        if refused == "authentication_failed" or message.get("api_error_status") == 401 or \
+                                _signed_out(reply.error):
                             reply.problem = "signed_out"
                         elif refused == "rate_limit":
                             reply.problem = "usage_limit"
+                        elif "prompt is too long" in reply.error.lower():
+                            reply.problem = "too_big"
                 elif not reply.text and message.get("result"):
                     reply.text = message["result"]
                     on_text(reply.text)
@@ -264,6 +267,12 @@ class Helper:
             del self._stderr[:-50]  # keep only the last lines
 
 
+def _signed_out(said: str) -> bool:
+    """The CLI's words for a login that has expired or been revoked (it doesn't always flag those with a 401)."""
+    said = said.lower()
+    return "please run /login" in said or "oauth token has expired" in said or "authentication_error" in said
+
+
 def _fullness(result: dict) -> tuple[int | None, int | None]:
     """(tokens the session holds now, tokens it can hold) from a `result` message, as far as it says."""
     try:
@@ -309,6 +318,7 @@ class Claude:
     (codex.Codex) has the same shape, so Chats, the Summary and Speaker names work with either."""
 
     id, name = "claude", "Claude"
+    INSTALL_COMMAND = INSTALL_COMMAND
 
     def __init__(self, cli: Callable[[], str | None], room: Path) -> None:
         self._cli, self._room = cli, room

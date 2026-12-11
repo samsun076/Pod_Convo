@@ -19,6 +19,7 @@ FAILED = {
     "id": "models",
     "message": "Pod_Convo couldn't download its models.",
     "advice": "New Episodes wait until it can. Check your internet, then Retry.",
+    "button": "Retry",
 }
 
 # fetch(part, progress(percent 0–100)): download one part (resuming; quick if it is already here). Raises on failure.
@@ -93,6 +94,9 @@ class Models:
                         time.sleep(self._retry_seconds)
                 self._progress(part, 100)
             settings.save(self._settings_dir, models_ready=True)
+        except Exception as error:  # anything else (the disk, say): red with Retry, never stuck "downloading"
+            with self._lock:
+                self._error = f"{type(error).__name__}: {error}"[-2000:]
         finally:
             with self._lock:
                 self._running = False

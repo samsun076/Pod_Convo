@@ -1,5 +1,6 @@
 """Settings (spec §11): one page that saves by itself, kept in settings.json in the settings folder."""
 
+import errno
 import json
 
 from test_line import wait_for
@@ -93,6 +94,33 @@ def test_a_failed_move_deletes_nothing_and_keeps_the_old_folder(opened, settings
     assert len(list(episode_folder.glob("*/*/episode.json"))) == 2
     assert not list(new.glob("*/*/episode.json"))
     assert client.get("/api/settings").json()["episode_folder"] == str(episode_folder)
+
+
+def to_another_disk(monkeypatch):
+    """Moving to another disk: a folder can't just be renamed there (EXDEV), so it is copied."""
+    def rename(src, dst):
+        raise OSError(errno.EXDEV, "Cross-device link", str(src))
+    monkeypatch.setattr("pod_convo.library.os.rename", rename)
+
+
+def test_a_move_to_another_disk_uses_the_new_folder_and_says_what_old_files_are_left(
+        opened, settings_dir, episode_folder, tmp_path, monkeypatch):
+    _, client = opened
+    ready_episode(episode_folder, "Show A", "aaaaaaaaaaa")
+    left = ready_episode(episode_folder, "Show B", "bbbbbbbbbbb")
+    to_another_disk(monkeypatch)
+    (episode_folder / "Show B").chmod(0o500)  # its old copy can't be removed
+    try:
+        moved = client.post("/api/settings/episode-folder", json={"folder": str(tmp_path / "Elsewhere")})
+    finally:
+        (episode_folder / "Show B").chmod(0o700)
+
+    assert moved.status_code == 200
+    assert moved.json()["episode_folder"] == str(tmp_path / "Elsewhere")
+    assert moved.json()["left_behind"] == [str(left)]
+    assert json.loads((settings_dir / "settings.json").read_text())["episode_folder"] == str(tmp_path / "Elsewhere")
+    assert len(list((tmp_path / "Elsewhere").glob("*/*/episode.json"))) == 2
+    assert not (episode_folder / "Show A").exists()  # the rest is cleaned up
 
 
 def test_the_episode_folder_cant_move_while_an_episode_is_processing(opened, episode_folder, tmp_path):

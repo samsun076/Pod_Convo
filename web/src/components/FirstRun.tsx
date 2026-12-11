@@ -44,11 +44,13 @@ export function FirstEpisode({ episode }: { episode: Episode }) {
           </div>
         )}
         <small className="text-note font-medium text-big-muted">
-          {statusText(episode)}
-          {episode.status === 'working' && episode.step && episode.progress !== null && !episode.note
-            ? ` · about ${about(estimate(episode.step, episode.duration) * (1 - episode.progress / 100))} left`
-            : ''}
-          . {chatOpen ? 'Chat is open.' : "Chat opens when it's done."}
+          {sentence(
+            statusText(episode) +
+              (episode.status === 'working' && episode.step && episode.progress !== null && !episode.note
+                ? ` · about ${about(estimate(episode.step, episode.duration) * (1 - episode.progress / 100))} left`
+                : ''),
+          )}{' '}
+          {chatOpen ? 'Chat is open.' : "Chat opens when it's done."}
         </small>
         {episode.warning && (
           <small className="flex items-center gap-note-gap text-meta text-amber">
@@ -100,6 +102,9 @@ function Tip({ icon, title, children }: { icon: ReactNode; title: string; childr
 }
 
 /** What is already in place: the Default AI and where Episodes go. */
+/** Ends with a full stop, unless it already ends a sentence ("Waiting for models…"). */
+const sentence = (text: string) => (/[.…!?]$/.test(text) ? text : `${text}.`)
+
 function AllSet() {
   const [settings, setSettings] = useState<Settings | null>(null)
   useEffect(() => {
@@ -111,6 +116,13 @@ function AllSet() {
     <div className="flex flex-wrap gap-allset-gap border-t pt-allset-top text-settings-small text-muted-foreground">
       <Dot ok={!!ai}>{ai ? `${ai.name} is set up` : 'No AI yet: the Summary waits for one'}</Dot>
       <Dot ok>{`Episodes saved to ${settings.episode_folder.replace(/^\/Users\/[^/]+(?=\/|$)/, '~')}`}</Dot>
+      <Dot ok={settings.models_download?.state === 'ready'}>
+        {settings.models_download?.state === 'ready'
+          ? 'Models ready'
+          : settings.models_download?.state === 'failed'
+            ? "Models didn't download: see Settings"
+            : 'Models downloading'}
+      </Dot>
     </div>
   )
 }

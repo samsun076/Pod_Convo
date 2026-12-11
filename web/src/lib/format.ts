@@ -1,5 +1,6 @@
-/** "1 h 02 m", or "42 m" under an hour. */
+/** "1 h 02 m", "42 m" under an hour, or "< 1 m" under a minute. */
 export function length(seconds: number): string {
+  if (seconds < 60) return '< 1 m'
   const h = Math.floor(seconds / 3600)
   const m = Math.round((seconds % 3600) / 60)
   return h ? `${h} h ${String(m).padStart(2, '0')} m` : `${m} m`

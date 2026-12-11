@@ -118,6 +118,11 @@ def test_only_a_failed_update_is_shown(opened, ytdlp):
     [problem] = client.get("/api/problems").json()["problems"]
     assert problem["message"] == "Pod_Convo couldn't update its YouTube downloader."
     assert "Failed to fetch" in problem["details"]
+    assert problem["button"] == "Try again"
+
+    ytdlp.update_error = None
+    client.post("/api/problems/ytdlp_update/fix")  # Try again
+    wait_for(lambda: client.get("/api/problems").json()["problems"] == [])
 
 
 def test_a_failed_update_stays_shown_after_a_restart_until_a_good_update(start_server, ytdlp):

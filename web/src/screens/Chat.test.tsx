@@ -52,7 +52,8 @@ let chats: Chat[]
 let kept: KeptAnswer[]
 let posted: { url: string; body: unknown }[]
 let deleted: string[]
-let signedIn: boolean
+let signedIn: boolean | null // null: no `claude` installed
+let deleteFails: boolean
 let codexSignedIn: boolean
 let starters: string[] | null // the Summary's Starter questions; null: no Summary yet
 let topics: { start: number; end: number; title: string; gist: string }[] // the Summary's Topic timeline
@@ -63,6 +64,7 @@ beforeEach(() => {
   posted = []
   deleted = []
   signedIn = true
+  deleteFails = false
   codexSignedIn = true
   starters = null
   topics = []
@@ -77,6 +79,7 @@ beforeEach(() => {
       return reply({ chat })
     }
     if (init?.method === 'DELETE') {
+      if (deleteFails) return reply({ detail: 'Trash failed' }, 500)
       deleted.push(url)
       chats = chats.filter((c) => !url.endsWith(`/chats/${c.id}`))
       kept = kept.filter((k) => !url.endsWith(`/${k.id}`))
@@ -119,7 +122,8 @@ beforeEach(() => {
     }
     if (url === '/api/problems') return reply({ problems: [] })
     if (url === '/api/ais') return reply({ ais: [{ id: 'claude', name: 'Claude (my login)' }], default: 'claude' })
-    if (url === '/api/claude/sign-in') return reply({ signed_in: signedIn })
+    if (url === '/api/claude/sign-in')
+      return reply({ signed_in: signedIn, installed: signedIn !== null, install_command: 'curl -fsSL https://claude.ai/install.sh | bash' })
     if (url === '/api/codex/sign-in') return reply({ signed_in: codexSignedIn })
     if (url === `/api/episodes/${episode.id}`) {
       const done = starters ? [...episode.steps_done, 'names', 'summary'] : episode.steps_done
@@ -215,6 +219,66 @@ test('an answer that broke shows inline, with its details', async () => {
 
   expect(await screen.findByText("Claude couldn't answer.")).toBeInTheDocument()
   expect(screen.getByText('Ask again in a moment.')).toBeInTheDocument()
+})
+
+const broke = (error: { message: string; advice: string; details: string; kind?: string }): Chat => ({
+  ...saved,
+  messages: [saved.messages[0], { role: 'ai', text: '', at: '', error }],
+})
+
+test('an answer that says Claude is signed out offers Sign in, even when the sign-in check says all is well', async () => {
+  // An expired login: the startup reply still has a token, but every answer is refused.
+  chats = [broke({ message: "Claude isn't signed in.", advice: 'Sign in, then send again.', details: 'OAuth token has expired', kind: 'signed_out' })]
+  render(<App />)
+
+  const error = await screen.findByRole('status', { name: "Claude isn't signed in." })
+  fireEvent.click(within(error).getByRole('button', { name: 'Sign in' }))
+  expect(posted).toContainEqual({ url: '/api/claude/sign-in', body: {} })
+})
+
+test('a Transcript too big for the AI says so, with Open Settings', async () => {
+  chats = [broke({ message: 'This Transcript is too big for Claude.', advice: 'Pick a model with more room in Settings › AI, or start a Chat with another AI.', details: 'Prompt is too long', kind: 'too_big' })]
+  render(<App />)
+
+  const error = await screen.findByRole('region', { name: 'This Transcript is too big for Claude.' })
+  fireEvent.click(within(error).getByRole('button', { name: 'Open Settings' }))
+  expect(location.hash).toBe('#/settings')
+})
+
+test('any other broken answer offers Retry, which asks its question again', async () => {
+  chats = [broke({ message: "Claude couldn't answer.", advice: 'Ask again in a moment.', details: 'API Error: 529' })]
+  render(<App />)
+
+  const error = await screen.findByRole('region', { name: "Claude couldn't answer." })
+  fireEvent.click(within(error).getByRole('button', { name: 'Retry' }))
+  await act(async () => {})
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/messages`, body: { text: 'Who is the guest?' } })
+})
+
+test('with no `claude` installed, an empty Chat shows how to install it instead of Starter questions', async () => {
+  signedIn = null
+  render(<App />)
+
+  expect(await screen.findByText("Pod_Convo couldn't find Claude.")).toBeInTheDocument()
+  expect(screen.getByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Starter questions' })).not.toBeInTheDocument()
+  signedIn = true // installed, in Terminal
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  expect(await screen.findByRole('list', { name: 'Starter questions' })).toBeInTheDocument()
+})
+
+test('a Chat that could not be deleted says so and stays', async () => {
+  chats = [saved]
+  deleteFails = true
+  render(<App />)
+  await screen.findByText(/He worries about a slow handover/)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Chat: Who is the guest?' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+
+  expect(await screen.findByText("Pod_Convo couldn't delete this Chat.")).toBeInTheDocument()
+  expect(screen.getByText(/He worries about a slow handover/)).toBeInTheDocument()
 })
 
 const chatPosts = () => posted.filter((p) => p.url.includes('/chats'))

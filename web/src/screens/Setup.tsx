@@ -5,6 +5,7 @@ import { Progress } from '@/components/Progress'
 import { Logo, SettingsButton } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import {
+  aiSignedIn,
   aiName,
   getSetup,
   listEpisodes,
@@ -166,7 +167,23 @@ function ModelsRow({ models }: { models: ModelsState }) {
 }
 
 function AIRow({ setup, checkAgain }: { setup: SetupData; checkAgain: () => void }) {
-  const found = setup.ais.find((ai) => ai.installed)
+  // With both CLIs here, the row shows one that is signed in, if either is (else the first one found).
+  const installed = setup.ais.filter((ai) => ai.installed)
+  const ids = installed.map((ai) => ai.id).join(' ')
+  const [preferred, setPreferred] = useState<string | null>(null)
+  useEffect(() => {
+    const all = ids.split(' ')
+    if (all.length < 2) return
+    let live = true
+    void Promise.all(all.map((id) => aiSignedIn(id))).then((checks) => {
+      const signedIn = all.find((_, i) => checks[i]?.signed_in)
+      if (live && signedIn) setPreferred(signedIn)
+    })
+    return () => {
+      live = false
+    }
+  }, [ids])
+  const found = installed.find((ai) => ai.id === preferred) ?? installed[0]
   const { signedIn, signIn } = useSignIn(!!found, found?.id ?? 'claude')
   const [copied, setCopied] = useState(false)
   const mark = <Bot className="size-icon-sm" />
