@@ -235,10 +235,38 @@ export type Summary = {
   /** The guest's own work first. A `url` only if it is in the YouTube description; `time` if it was said. */
   mentioned: { name: string; kind: string | null; note: string | null; url: string | null; time: number | null; own_work: boolean }[]
   quotes: { text: string; time: number; speaker_id: string; speaker: string }[]
+  /** The 3 Starter questions, shown in every empty Chat (not in the Summary tab). */
+  starters: string[]
 }
 
-/** The Episode's Summary, or null while there is none. */
-export async function getSummary(id: string): Promise<Summary | null> {
+/** One of the (at most 2) older versions of the Summary, kept by Rewrite. `version` names it for switchSummary. */
+export type OlderSummary = { version: string; written: string; ai: string; theme: string }
+
+/** The Episode's Summary (null while there is none) and its older versions, newest first. Null: no answer. */
+export async function getSummary(id: string): Promise<{ summary: Summary | null; older: OlderSummary[] } | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/summary`).catch(() => null)
-  return response?.ok ? ((await response.json()).summary ?? null) : null
+  if (!response?.ok) return null
+  const got = await response.json()
+  return { summary: got.summary ?? null, older: got.older ?? [] }
+}
+
+/** Rewrite: the Summary is written again (at the end of the line). The Episode as it is now, or null. */
+export async function rewriteSummary(id: string): Promise<Episode | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/summary/rewrite`, { method: 'POST' }).catch(
+    () => null,
+  )
+  return response?.ok ? (await response.json()).episode : null
+}
+
+/** Older versions: the picked one becomes the current Summary. What it is now, or null. */
+export async function switchSummary(
+  id: string,
+  version: string,
+): Promise<{ summary: Summary; older: OlderSummary[] } | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/summary/switch`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ version }),
+  }).catch(() => null)
+  return response?.ok ? await response.json() : null
 }

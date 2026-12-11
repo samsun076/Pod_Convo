@@ -294,7 +294,8 @@ PRESS_RETRY = "Press Retry to write it again."
 class WriteSummary(Step):
     """6.6 Write the Summary: one AI job, after the names. The reply is checked (see summary.checked); bad output is
     tried once more without a word, then the Episode shows "The Summary didn't come out right." with Retry. With no
-    AI it waits, like the names. Saved as summary.json + summary.md."""
+    AI it waits, like the names. Saved as summary.json + summary.md; a Rewrite runs it again, and the Summary it
+    replaces goes into old-summaries/ (3 versions in all)."""
 
     id = "summary"
 
@@ -325,9 +326,9 @@ class WriteSummary(Step):
             except summary.BadOutput as bad:
                 problems.append(f"{bad}\n\n{reply.text}")
                 continue
-            made = {"written": datetime.now(UTC).isoformat(timespec="seconds"), "ai": "claude"} | made
+            made = {"written": datetime.now(UTC).isoformat(timespec="microseconds"), "ai": "claude"} | made
             now = json.loads((job.folder / "transcript.json").read_text())  # names may have changed meanwhile
-            summary.save(job.folder, made, now, job.episode)
+            summary.replace(job.folder, made, now, job.episode)  # a Rewrite: the old one is kept as an older version
             job.episode.setdefault("models", {})["summary"] = "claude"
             job.episode.setdefault("timings", {})["summary"] = round(time.monotonic() - started, 1)
             return

@@ -1,4 +1,4 @@
-import { ArrowUp, Bookmark, Bot, Check, Copy, Lock, RotateCw, Square, TriangleAlert } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, Bookmark, Bot, Check, Copy, Lock, RotateCw, Square, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { ErrorDetails } from '@/components/ErrorDetails'
@@ -21,15 +21,30 @@ import { cn } from '@/lib/utils'
 const AI_NAMES: Record<string, string> = { claude: 'Claude' }
 const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and Claude still going this long: offer Force stop
 const COPIED_MS = 1500 // how long Copy shows its tick
+/** Before the Summary (and its Starter questions) exists, an empty Chat offers these (spec §9). */
+const PLAIN_STARTERS = ["What's the main idea?", 'What did the guest disagree with?', 'Give me the best 5 minutes']
 
 type ChatEvent = { episode: string; chat: Chat }
 type DraftEvent = { episode: string; chat: string; status: string; text: string }
 
 /**
  * The Chat side of the Hub (spec §9 Chat): the newest Chat about this Episode, or an empty one.
- * Locked until the Transcript is done. Answers stream in live.
+ * Locked until the Transcript is done. Answers stream in live. An empty Chat offers the Episode's 3 Starter questions
+ * (`starters`, from its Summary; plain ones until it exists); clicking one asks it at once.
  */
-export function ChatPane({ id, open, player, kept }: { id: string; open: boolean; player: Player; kept: Kept }) {
+export function ChatPane({
+  id,
+  open,
+  player,
+  kept,
+  starters,
+}: {
+  id: string
+  open: boolean
+  player: Player
+  kept: Kept
+  starters?: string[] | null
+}) {
   const [chat, setChat] = useChat(id, open)
   const [text, setText] = useState('')
   const [unsent, setUnsent] = useState(false)
@@ -98,6 +113,24 @@ export function ChatPane({ id, open, player, kept }: { id: string; open: boolean
                 Answers come from the Transcript, with links back to the moment.
               </p>
               {signInNote}
+              {signIn.signedIn !== false && (
+                <ul aria-label="Starter questions" className="mt-starters-top flex flex-col gap-starters-gap">
+                  {(starters?.length ? starters : PLAIN_STARTERS).map((question) => (
+                    <li key={question}>
+                      <button
+                        onClick={() => void send(question, false)}
+                        className="group flex w-full items-start gap-starter-gap rounded-lg bg-card px-starter-x py-starter-y text-left text-starter shadow-starter hover:shadow-starter-hover"
+                      >
+                        <ArrowUpRight
+                          aria-hidden
+                          className="mt-starter-icon-top size-icon-sm shrink-0 text-muted-foreground group-hover:text-primary"
+                        />
+                        <span>{question}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : (
             messages?.map((message, i) => (
@@ -186,7 +219,9 @@ export function ChatPane({ id, open, player, kept }: { id: string; open: boolean
           <p className="mt-chat-foot-top text-center text-chat-foot text-dim">
             {unsent
               ? "Pod_Convo didn't take that question. Send it again."
-              : 'Answers come from the Transcript. Click ▶ to check the moment.'}
+              : !chat && signIn.signedIn !== false
+                ? 'Click a question to ask it, or type your own.'
+                : 'Answers come from the Transcript. Click ▶ to check the moment.'}
           </p>
         </div>
       </div>

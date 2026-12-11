@@ -67,6 +67,14 @@ export function day(isoDate: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`
 }
 
+/** When something was written (an ISO time), in local time: "Dec 3, 9:05 am". */
+export function writtenAt(iso: string): string {
+  const when = new Date(iso)
+  const hour = when.getHours() % 12 || 12
+  const minutes = String(when.getMinutes()).padStart(2, '0')
+  return `${MONTHS[when.getMonth()]} ${when.getDate()}, ${hour}:${minutes} ${when.getHours() < 12 ? 'am' : 'pm'}`
+}
+
 /** When a usage limit lifts (Unix seconds): "4 pm", "4:30 pm", or "4 pm on Friday" if not today. */
 export function resetTime(seconds: number, now = new Date()): string {
   const when = new Date(seconds * 1000)

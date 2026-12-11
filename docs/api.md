@@ -115,13 +115,16 @@ Write the Summary (`summary`, spec §6.6) runs after the names: one AI job, run 
   "topics": [ { "at": "00:00:00", "title": "…", "gist": "…" } ],
   "guests": [ { "speaker": "S2", "name": "…", "bio": "…" } ],
   "mentioned": [ { "name": "…", "kind": "Book", "note": "…", "url": "…" | null, "at": "00:08:44" | null, "own_work": true } ],
-  "quotes": [ { "text": "…", "at": "00:19:02" } ] }
+  "quotes": [ { "text": "…", "at": "00:19:02" } ],
+  "starters": [ "…", "…", "…" ] }
 ```
 
+`starters` are the 3 **Starter questions** for this Episode (spec §6.6): saved with the Summary, not shown in the Summary tab, shown in every empty Chat.
+
 The app checks it (spec §6.6 Time links):
-- Every `at` must be a Transcript line's time; the app turns it into that line's start and Speaker. A Key point or Topic whose time points at no line, a missing part, an empty Theme, no Key point or no Topic is **bad output**.
-- A Best quote is kept only if it is said **word for word** (case and punctuation aside) in one Transcript line **and** in the raw speech-to-text output (`raw/speech-to-text.json`, before clean-up); its time is that line's, even if the AI gave another. None left is bad output. At most 6 Key points and 5 Best quotes.
-- A Mentioned `url` is kept only if that URL is written in the YouTube description; otherwise the item stays, as plain text. A Mentioned time that points at nothing is dropped. The guest's own work goes first.
+- Every `at` must be a Transcript line's time; the app turns it into that line's start and Speaker. A Key point or Topic whose time points at no line, a missing part, an empty Theme, fewer than 4 Key points, fewer than 3 Best quotes, no Topic or fewer than 3 Starter questions (each non-empty) is **bad output**. More are cut to 6 Key points, 5 Best quotes and 3 Starter questions.
+- A Best quote is kept only if it is said **word for word** (case and punctuation aside) in one Transcript line **and** in the raw speech-to-text output (`raw/speech-to-text.json`, before clean-up), and runs at most 3 sentences; its time is that line's, even if the AI gave another. It is saved as the Transcript line writes it, not as the AI did. None left is bad output.
+- A Mentioned `url` is kept only if that URL is written in the YouTube description (scheme, `www.`, case and a trailing `/` aside), and is saved as the description writes it; otherwise the item stays, as plain text. A Mentioned time that points at nothing is dropped. The guest's own work goes first.
 - A guest who is the host (`role: "host"`) is dropped; no guests hides the Guest bio part.
 
 Bad output is tried once more without a word. If that is bad too, the Episode is `failed` at `summary` with "The Summary didn't come out right." / "Press Retry to write it again." (`details`: why, and both replies), and Retry writes it again. Signed out or a usage limit mid-way: it waits (above). Otherwise it writes `summary.json` (below) and `summary.md` (the readable twin: each part as a heading, time links as YouTube links at that second; rewritten whenever Speaker names change), and adds `"summary": "claude"` to `models` and `"summary"` to `timings`.
@@ -167,7 +170,7 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 - A **Speaker**: `{ "id": "S2", "name": "Paul Christiano" | null, "role": "host" | "guest" | null, "confirmed": false }`. A `name` of `null` shows as "Speaker 2" for `S2` (the number in its id, so it never changes when another Speaker is merged away). `confirmed`: the user pressed **Looks right** or saved an **Edit**; while some names are guessed and not confirmed, the Hub shows the "Speaker names guessed by AI" bar.
 
 ### `GET /api/episodes/{id}/summary`
-The Episode's Summary, `{ "summary": <Summary> | null }` (`null` until it is written), or `404`. `summary.json` saves Speaker ids, never names; this endpoint adds each one's name as it is now, so a rename shows at once (the web app fetches it again on each `speakers` event).
+The Episode's Summary and its older versions, `{ "summary": <Summary> | null, "older": [ <Older version>, … ] }` (`null` and `[]` until it is written), or `404`. `summary.json` saves Speaker ids, never names; this endpoint adds each one's name as it is now, so a rename shows at once (the web app fetches it again on each `speakers` event).
 
 ```json
 {
@@ -178,13 +181,25 @@ The Episode's Summary, `{ "summary": <Summary> | null }` (`null` until it is wri
   "topics": [ { "start": 0.0, "end": 1120.0, "title": "Intro", "gist": "…" } ],
   "guests": [ { "speaker_id": "S2", "name": "Paul Christiano", "bio": "…" } ],
   "mentioned": [ { "name": "…", "kind": "Book", "note": "…", "url": "https://…" | null, "time": 524.0 | null, "own_work": false } ],
-  "quotes": [ { "text": "…", "time": 1142.0, "speaker_id": "S2", "speaker": "Paul Christiano" } ]
+  "quotes": [ { "text": "…", "time": 1142.0, "speaker_id": "S2", "speaker": "Paul Christiano" } ],
+  "starters": [ "Why would a takeover look boring at first?", "…", "…" ]
 }
 ```
 
+An **Older version**, newest written first (at most 2): `{ "version": "2026-12-04-10-00-00", "written": "…", "ai": "claude", "theme": "…" }`. `version` names it for **switch**.
+
 - A Topic ends where the next one starts; the last one where the Transcript ends.
 - `guests[].name`: the Speaker's name as it is now, else the AI's name for them. `speaker_id` is `null` for a guest who doesn't speak. `[]`: no guest.
-- `summary.json` has the same shape without `speaker` (and with the AI's guest names).
+- `summary.json` has the same shape without `speaker` (and with the AI's guest names). `written` is an ISO time.
+- Older versions live in `old-summaries/` in the Episode folder, each a `<version>.json` + `.md` pair of the same shape. Speaker renames rewrite their `.md` too.
+
+### `POST /api/episodes/{id}/summary/rewrite`
+**Rewrite** (spec §6.6): Write the Summary runs again with the current prompt, at the end of the line (Episodes go one at a time), and makes new Starter questions. The Episode goes `in_line` with `step: "summary"` and `summary` leaves `steps_done`; it then works, waits for an AI or fails exactly like the first Summary, and meanwhile the current Summary still shows. When the new one is saved, the one it replaces moves into `old-summaries/`; only the newest 2 older versions are kept, so a 4th Summary deletes the oldest.
+- `200` `{ "episode": <Episode card> }`. `404` no such Episode. `409` the Episode isn't `ready` (still working, waiting or failed).
+
+### `POST /api/episodes/{id}/summary/switch`
+**Older versions**: the picked one becomes the current Summary (its Starter questions too); the current one takes its place in `old-summaries/`. `summary.md` is rewritten. Body: `{ "version": "<version>" }`.
+- `200` `{ "summary": <Summary>, "older": [ <Older version>, … ] }`. `404` no such Episode or version. `409` the Summary is being written.
 
 ### `POST /api/episodes/{id}/speakers`
 **Looks right** or a saved **Edit** of the Speaker names (spec §6.5). Body: `{ "names": { "S2": "Paul Christiano", … }, "seen": { "S1": "Dwarkesh Patel", "S2": null, … } }`: only the Speakers listed in `names` change; `""` or `null` makes one "Speaker N" again; `{ "names": {} }` (Looks right) changes no name. The web app sends only the names the user changed, so a guess that lands while Edit is open is kept. `seen` (optional) is the names the user was looking at (`null`: "Speaker N"): afterwards the Speakers they changed, and those still named as they saw them, are `confirmed`, so a guess that landed meanwhile isn't confirmed unseen. Without `seen`, every Speaker is `confirmed`. If it fails, the Hub says "Pod_Convo couldn't save the names. Try again." and keeps the form open.

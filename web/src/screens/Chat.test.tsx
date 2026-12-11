@@ -53,6 +53,7 @@ let kept: KeptAnswer[]
 let posted: { url: string; body: unknown }[]
 let deleted: string[]
 let signedIn: boolean
+let starters: string[] | null // the Summary's Starter questions; null: no Summary yet
 
 beforeEach(() => {
   chats = []
@@ -60,6 +61,7 @@ beforeEach(() => {
   posted = []
   deleted = []
   signedIn = true
+  starters = null
   FakePlayer.made = []
   vi.stubGlobal('YT', FakeYT)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -103,7 +105,15 @@ beforeEach(() => {
     }
     if (url === '/api/problems') return reply({ problems: [] })
     if (url === '/api/claude/sign-in') return reply({ signed_in: signedIn })
-    if (url === `/api/episodes/${episode.id}`) return reply({ episode, youtube: null })
+    if (url === `/api/episodes/${episode.id}`) {
+      const done = starters ? [...episode.steps_done, 'names', 'summary'] : episode.steps_done
+      return reply({ episode: { ...episode, steps_done: done }, youtube: null })
+    }
+    if (url === `/api/episodes/${episode.id}/summary`) {
+      const summary = { written: '2026-12-04T10:00:00+00:00', ai: 'claude', theme: 'A slow handover.', key_points: [],
+        topics: [], guests: [], mentioned: [], quotes: [], starters }
+      return reply({ summary: starters ? summary : null, older: [] })
+    }
     if (url === `/api/episodes/${episode.id}/transcript`) return reply(transcript)
     if (url === `/api/episodes/${episode.id}/chats`) return reply({ chats })
     if (url === `/api/episodes/${episode.id}/kept`) return reply({ kept })
@@ -321,4 +331,37 @@ test('Copy copies the answer; Retry asks its question again', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await act(async () => {})
   expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/messages`, body: { text: 'Who is the guest?' } })
+})
+
+test('an empty Chat offers the 3 Starter questions; clicking one asks it at once, and a running Chat has none', async () => {
+  starters = ['Why would a takeover look boring?', 'What would change his odds?', 'What should labs do first?']
+  render(<App />)
+
+  const offered = await screen.findByRole('list', { name: 'Starter questions' })
+  expect(within(offered).getAllByRole('button').map((b) => b.textContent)).toEqual(starters)
+  fireEvent.click(within(offered).getByRole('button', { name: 'What would change his odds?' }))
+
+  await act(async () => {})
+  expect(chatPosts()).toEqual([{ url: `/api/episodes/${episode.id}/chats`, body: { text: 'What would change his odds?' } }])
+  expect(screen.queryByRole('list', { name: 'Starter questions' })).not.toBeInTheDocument()
+})
+
+test('before the Summary exists, an empty Chat offers 3 plain questions', async () => {
+  render(<App />)
+
+  const offered = await screen.findByRole('list', { name: 'Starter questions' })
+  expect(within(offered).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    "What's the main idea?",
+    'What did the guest disagree with?',
+    'Give me the best 5 minutes',
+  ])
+})
+
+test('signed out, an empty Chat shows the sign-in box and no Starter questions', async () => {
+  signedIn = false
+  starters = ['Why would a takeover look boring?', 'What would change his odds?', 'What should labs do first?']
+  render(<App />)
+
+  expect(await screen.findByText("Claude isn't signed in.")).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Starter questions' })).not.toBeInTheDocument()
 })

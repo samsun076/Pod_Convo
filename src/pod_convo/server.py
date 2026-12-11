@@ -74,6 +74,10 @@ class SpeakerNames(BaseModel):
     seen: dict[str, str | None] | None = None
 
 
+class SummaryVersion(BaseModel):
+    version: str  # an older version, as GET /api/episodes/{id}/summary lists it
+
+
 class StopHow(BaseModel):
     force: bool = False  # Force stop: kill the helper now
 
@@ -115,9 +119,7 @@ def create_app(
         if found:
             folder, episode = found
             transcript = json.loads((folder / "transcript.json").read_text())
-            made = summary.load(folder)
-            if made:
-                summary.save(folder, made, transcript, episode)
+            summary.names_changed(folder, transcript, episode)
             events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
             chats.names_changed(id)
 
@@ -252,9 +254,34 @@ def create_app(
             raise HTTPException(404, "No such Episode")
         made = summary.load(found[0])
         if not made:
-            return {"summary": None}
+            return {"summary": None, "older": []}
         transcript = json.loads((found[0] / "transcript.json").read_text())
-        return {"summary": summary.shown(made, transcript)}
+        return {"summary": summary.shown(made, transcript), "older": summary.older(found[0])}
+
+    @app.post("/api/episodes/{id}/summary/rewrite")
+    def rewrite_summary(id: str) -> dict:
+        """Rewrite: Write the Summary runs again, at the end of the line. The current one becomes an older version."""
+        if not library().find(id):
+            raise HTTPException(404, "No such Episode")
+        episode = line.again(id, WriteSummary.id)
+        if not episode:
+            raise HTTPException(409, "The Summary can be rewritten once the Episode is ready")
+        return {"episode": card(episode)}
+
+    @app.post("/api/episodes/{id}/summary/switch")
+    def switch_summary(id: str, given: SummaryVersion) -> dict:
+        """Older versions: the one picked becomes the current Summary."""
+        found = library().find(id)
+        if not found:
+            raise HTTPException(404, "No such Episode")
+        folder, episode = found
+        if WriteSummary.id not in episode.get("steps_done", []):
+            raise HTTPException(409, "The Summary is being written")
+        transcript = json.loads((folder / "transcript.json").read_text())
+        picked = summary.switch(folder, given.version, transcript, episode)
+        if not picked:
+            raise HTTPException(404, "No such version")
+        return {"summary": summary.shown(picked, transcript), "older": summary.older(folder)}
 
     @app.post("/api/episodes/{id}/speakers")
     def name_speakers(id: str, given: SpeakerNames) -> dict:
