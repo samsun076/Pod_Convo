@@ -2,7 +2,7 @@ import { ChevronDown, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
-import type { AdBreak, OlderSummary, Summary } from '@/lib/api'
+import type { AdBreak, OlderSummary, Summary, Topic } from '@/lib/api'
 import { clock, day, writtenAt } from '@/lib/format'
 import type { Player } from '@/lib/player'
 
@@ -13,7 +13,7 @@ const MENTIONED_ALL_UP_TO = 10 // …unless there are only this many
 /** The 6 parts of an Episode's Summary (spec §6.6), with its Ad breaks as grey blocks in the Topic timeline. Every ▶
  * plays that moment. Under them: **Rewrite** (only once the Episode is ready; `rewriting` while it is being written
  * again or waits for an AI) and **Older versions**, which makes the one picked the current Summary (`canPick`: not
- * while the Summary is being written). */
+ * while the Summary is being written). **Ask about this** on a Topic starts a new Chat about it (`onAsk`). */
 export function SummaryView({
   summary,
   player,
@@ -23,6 +23,7 @@ export function SummaryView({
   canPick,
   onRewrite,
   onPick,
+  onAsk,
 }: {
   summary: Summary
   player: Player
@@ -32,6 +33,7 @@ export function SummaryView({
   canPick: boolean
   onRewrite: () => void
   onPick: (version: string) => void
+  onAsk: (topic: Topic) => void
 }) {
   return (
     <div className="flex flex-col gap-summary-gap">
@@ -59,7 +61,7 @@ export function SummaryView({
             row.ad ? (
               <AdRow key={`ad-${row.ad.start}`} ad={row.ad} player={player} />
             ) : (
-              <TopicRow key={row.topic.start} topic={row.topic} player={player} />
+              <TopicRow key={row.topic.start} topic={row.topic} player={player} onAsk={onAsk} />
             ),
           )}
         </ol>
@@ -240,7 +242,15 @@ function timeline(summary: Summary): Row[] {
   return rows.sort((a, b) => a.at - b.at || (a.ad ? -1 : 1))
 }
 
-function TopicRow({ topic, player }: { topic: Summary['topics'][number]; player: Player }) {
+function TopicRow({
+  topic,
+  player,
+  onAsk,
+}: {
+  topic: Summary['topics'][number]
+  player: Player
+  onAsk: (topic: Topic) => void
+}) {
   return (
     <li className="group grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y">
       <span>
@@ -251,8 +261,9 @@ function TopicRow({ topic, player }: { topic: Summary['topics'][number]; player:
         <span className="ml-note-gap font-mono text-meta text-dim">
           {clock(topic.start)}–{clock(topic.end)}
         </span>
-        {/* Ask about this starts working with many Chats per Episode (a later ticket). */}
-        <button className="ml-note-gap text-meta font-medium text-primary opacity-0 group-hover:opacity-100 focus:opacity-100">
+        <button
+          onClick={() => onAsk({ title: topic.title, start: topic.start, end: topic.end })}
+          className="ml-note-gap text-meta font-medium text-primary opacity-0 group-hover:opacity-100 focus:opacity-100">
           Ask about this
         </button>
         {topic.gist && <small className="block text-meta text-muted-foreground">{topic.gist}</small>}

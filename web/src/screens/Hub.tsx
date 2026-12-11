@@ -1,7 +1,7 @@
 import { ArrowLeft, Bookmark, Check, ChevronRight, Clock, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
-import { ChatPane } from '@/components/ChatPane'
+import { ChatPane, type AskAbout } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Progress } from '@/components/Progress'
 import { SummaryView } from '@/components/SummaryView'
@@ -57,6 +57,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   // after Not an ad: where that Ad break was, to offer Rewrite Summary there, until it is pressed
   const [offerAt, setOfferAt] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
+  const [askAbout, setAskAbout] = useState<AskAbout | null>(null) // the last Ask about this, for the Chat
   const divider = useDivider()
   const kept = useKept(id)
   const count = kept.all.length
@@ -213,6 +214,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                         canPick={!(episode.step === 'summary' && ['in_line', 'working', 'waiting'].includes(episode.status))}
                         onRewrite={() => rewriteSummary(id).then((now) => now && setEpisode(now))}
                         onPick={pick}
+                        onAsk={(topic) => setAskAbout((last) => ({ topic, n: (last?.n ?? 0) + 1 }))}
                       />
                     </div>
                   ) : (
@@ -276,8 +278,15 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
         >
           <span className="absolute inset-y-0 left-1/2 w-px bg-border group-hover:w-0.5 group-hover:bg-primary group-active:w-0.5 group-active:bg-primary" />
         </div>
-        <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ChatPane id={id} open={transcript.done} player={player} kept={kept} starters={summary?.starters} />
+        <section aria-label="Chat" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <ChatPane
+            id={id}
+            open={transcript.done}
+            player={player}
+            kept={kept}
+            starters={summary?.starters}
+            askAbout={askAbout}
+          />
         </section>
       </div>
     </div>

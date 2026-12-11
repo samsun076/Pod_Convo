@@ -31,10 +31,16 @@ class Locked(Exception):
     """The Transcript isn't done, so Chat isn't open yet."""
 
 
-def system_prompt(episode: dict, transcript: dict, ad_breaks: list[dict] = ()) -> str:
-    """What the AI is told before any question: how to answer, then the whole Transcript (Speaker names + times),
-    with its Ad breaks marked so the AI skips them unless asked."""
+def system_prompt(episode: dict, transcript: dict, made: dict | None = None, topic: dict | None = None) -> str:
+    """What the AI is told before any question: how to answer, the Summary (`made`, if written), then the whole
+    Transcript (Speaker names + times), with the Summary's Ad breaks marked so the AI skips them unless asked.
+    `topic`: the Chat was started from it (Ask about this), so the AI starts from its stretch."""
     names = links.speaker_names(transcript)
+    ad_breaks = summary.ad_breaks(made, transcript) if made else []
+    try:
+        written = summary.for_ai(made, transcript) if made else ""
+    except (KeyError, TypeError, AttributeError):  # a damaged summary.json: the Chat goes on without it
+        written = ""
     date = episode.get("upload_date") or ""
     out = [
         "You answer questions about one podcast Episode, using its Transcript below.",
@@ -52,9 +58,13 @@ def system_prompt(episode: dict, transcript: dict, ad_breaks: list[dict] = ()) -
         "- End with a line saying only \"Moments:\", then your 2 to 4 best moments, one per line: the line's time and"
         " a short quote copied word for word from it, like [00:12:34] \"the exact words\". Skip it if nothing fits.",
         "- Write plain, short paragraphs. No headings, tables or Markdown.",
+        *([f'- This Chat is about the Topic "{topic["title"]}", from [{links.clock(topic["start"])}] to'
+           f" [{links.clock(topic['end'])}]. Answer about that stretch first; the user may move on to other parts."]
+          if topic else []),
         *(["- Skip Ad breaks (marked [Ad break starts] … [Ad break ends]: paid ads and the Show plugging itself)."
            " Use them only when the user asks about ads or sponsors."] if ad_breaks else []),
         "",
+        *(["The Episode's Summary (written from the Transcript):", "", written, ""] if written else []),
         "Transcript:",
     ]
     in_ad = False
@@ -140,9 +150,10 @@ class _Open:
 
 
 class Chats:
-    def __init__(self, library: Callable[[], Library], events: EventBus, room: Path,
+    def __init__(self, library: Callable[[], Library], events: EventBus, room: Path, trash: Callable[[Path], None],
                  cli: Callable[[], str | None] = claude.find, idle_seconds: float = IDLE_SECONDS) -> None:
         self._library, self._events, self._room, self._cli = library, events, room, cli
+        self._trash = trash
         self._idle = idle_seconds
         self._lock = threading.Lock()
         self._writing = threading.Lock()  # one read-modify-write of a Chat file at a time
@@ -154,25 +165,60 @@ class Chats:
     def all(self, id: str) -> list[dict]:
         folder, _ = self._episode(id)
         found = [chat for _, chat in self._files(folder)]
-        found.sort(key=lambda chat: chat["started"], reverse=True)
+        found.sort(key=_started, reverse=True)
         return [self._out(id, chat) for chat in found]
 
-    def start(self, id: str, text: str) -> dict:
-        """A new Chat named after its first question, which is asked at once."""
+    def start(self, id: str, text: str, ai: str = "claude", topic: dict | None = None) -> dict:
+        """A new Chat named after its first question, which is asked at once. It keeps the `ai` it starts with.
+        `topic` ({title, start, end}: Ask about this): the Chat is named after it, and its AI is told its time range."""
         folder, episode = self._episode(id, open_only=True)
         started = datetime.now().astimezone()
-        chat = {"id": secrets.token_hex(6), "name": _name(text), "ai": "claude", "session_id": None,
-                "started": started.isoformat(timespec="seconds"), "continued_from": None, "recap": None,
-                "messages": []}
-        path = folder / "chats" / f"{started:%Y-%m-%d %H-%M-%S} {safe_name(chat['name'], NAME_LENGTH)}.json"
+        chat = {"id": secrets.token_hex(6), "name": _name(topic["title"] if topic else text), "ai": ai,
+                "session_id": None, "started": started.isoformat(timespec="milliseconds"), "continued_from": None, "recap": None,
+                "messages": [], **({"topic": topic} if topic else {})}
         with self._writing:
-            self._save(path, chat, episode)
+            self._save(_free_path(folder / "chats", f"{started:%Y-%m-%d %H-%M-%S}", chat["name"]), chat, episode)
         return self._ask(id, chat["id"], text)
 
     def ask(self, id: str, chat_id: str, text: str) -> dict:
         folder, _ = self._episode(id, open_only=True)
         self._find(folder, chat_id)
         return self._ask(id, chat_id, text)
+
+    def rename(self, id: str, chat_id: str, name: str) -> dict:
+        """Give a Chat a new name. Its files are renamed to match ("<start time> <name>")."""
+        with self._writing:
+            folder, episode = self._episode(id)
+            path, chat = self._find(folder, chat_id)
+            chat["name"] = _name(name)
+            new = _free_path(path.parent, path.name[:19], chat["name"], path)
+            self._save(new, chat, episode)
+            if new != path:
+                path.unlink(missing_ok=True)
+                path.with_suffix(".md").unlink(missing_ok=True)
+            kept = self._kept(folder)
+            if any(k["chat"] == chat_id for k in kept):  # they say which Chat they came from
+                self._save_kept(folder, [k | {"chat_name": chat["name"]} if k["chat"] == chat_id else k
+                                         for k in kept], episode)
+        out = self._out(id, chat)
+        self._events.publish("chat", {"episode": id, "chat": out})
+        return out
+
+    def delete(self, id: str, chat_id: str) -> None:
+        """Move a Chat's files to the Trash and stop its helper. Its Kept answers stay (they are copies)."""
+        with self._writing:
+            folder, _ = self._episode(id)
+            path, _ = self._find(folder, chat_id)
+            self._trash(path)
+            if path.with_suffix(".md").exists():
+                self._trash(path.with_suffix(".md"))
+        with self._lock:
+            state = self._open.get((id, chat_id))
+            helper = state.helper if state else None
+        if helper:
+            helper.close()
+        (self._room / f"{chat_id}.md").unlink(missing_ok=True)
+        self._events.publish("chat_gone", {"episode": id, "chat": chat_id})
 
     def stop(self, id: str, chat_id: str, force: bool = False) -> None:
         """Stop the answer being written: the CLI's own interrupt, then a kill if it goes on (`force`: kill now).
@@ -343,8 +389,9 @@ class Chats:
                     raise
                 except Exception as error:  # never leave the Chat stuck "answering"
                     message = _broke("Claude couldn't answer.", "Ask again in a moment.", repr(error))
-                chat = self._add(id, chat_id, message, state.helper.session_id if state.helper else None,
-                                 None if message.get("error") else state.heard)
+                session = state.helper.session_id if state.helper else None
+                # The names go with the session: its AI heard them in its first system prompt or since.
+                chat = self._add(id, chat_id, message, session, state.heard if session else None)
             except NotFound:
                 chat = None  # deleted meanwhile
             except OSError:
@@ -415,8 +462,7 @@ class Chats:
         transcript = json.loads((folder / "transcript.json").read_text())
         prompt = self._room / f"{chat_id}.md"
         self._room.mkdir(parents=True, exist_ok=True)
-        made = summary.load(folder)
-        prompt.write_text(system_prompt(episode, transcript, summary.ad_breaks(made, transcript) if made else []))
+        prompt.write_text(system_prompt(episode, transcript, summary.load(folder), chat.get("topic")))
         return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None)
 
     # ── files ──
@@ -466,7 +512,25 @@ class Chats:
         names = self._names(found[0]) if found else {}
         return {"id": chat["id"], "name": chat["name"], "ai": chat["ai"], "started": chat["started"],
                 "messages": [_shown(m, names) for m in chat["messages"]], "answering": answering, "draft": draft,
-                "queued": waiting}
+                "queued": waiting, "recap": chat.get("recap"), "topic": chat.get("topic")}
+
+
+def _free_path(folder: Path, started: str, name: str, own: Path | None = None) -> Path:
+    """`<folder>/<started> <name>.json`, with " 2", " 3"… added if another Chat has that file already."""
+    base = f"{started} {safe_name(name, NAME_LENGTH)}"
+    path, n = folder / f"{base}.json", 1
+    while path.exists() and path != own:
+        n += 1
+        path = folder / f"{base} {n}.json"
+    return path
+
+
+def _started(chat: dict) -> datetime:
+    """When a Chat started, for putting the newest first. A damaged time sorts last."""
+    try:
+        return datetime.fromisoformat(chat["started"])
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=datetime.now().astimezone().tzinfo)
 
 
 def _shown(item: dict, names: dict[str, str]) -> dict:

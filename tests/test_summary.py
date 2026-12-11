@@ -416,6 +416,24 @@ def test_the_chat_s_system_prompt_marks_the_ad_breaks_so_the_ai_skips_them_unles
     assert "Skip Ad breaks" in prompt
 
 
+def test_the_chat_s_system_prompt_has_the_summary(opened, claude):
+    _, client = opened
+    claude.set(answers=[NAMES, SUMMARY])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+    claude.set()
+    claude.forget()
+
+    client.post(f"/api/episodes/{ID}/chats", json={"text": "Who is the guest?"})
+
+    wait_for(lambda: claude.runs())
+    prompt = claude.runs()[0]["prompt"]
+    assert "Theme: Databricks' CEO on where AI is going." in prompt
+    assert "- [00:00:00] Hello: They say hello." in prompt  # the Topic timeline
+    assert "- Ali Ghodsi: Runs Databricks." in prompt
+    assert prompt.index("Summary") < prompt.index("Transcript:")
+
+
 # ── Rewrite and Older versions ──
 
 def test_summary_md_has_the_starter_questions(opened, claude, episode_folder):
