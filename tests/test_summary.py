@@ -23,7 +23,7 @@ TRANSCRIPT = {
 }
 # What the engine heard before clean-up: "um" is still in it.
 RAW = {"segments": [{"words": [{"word": w, "start": 0, "end": 0} for w in (
-    "So walk me through it. Honestly, I think it looks pretty boring. Nobody has to break a rule. "
+    "So walk me through it. Honestly, I, I think it looks pretty boring. Nobody has to break a rule. "
     "And then what? We hand them the, um, keys, one reasonable decision at a time.").split()]}]}
 DESCRIPTION = "Paul's lab: https://alignment.org/ and his essay https://example.com/failure."
 
@@ -84,20 +84,21 @@ def test_a_broken_reply_or_a_time_link_that_points_at_nothing_is_bad_output(repl
         check(reply)
 
 
-def test_a_best_quote_is_kept_only_if_it_was_said_word_for_word_before_clean_up():
+def test_a_best_quote_is_kept_only_if_it_was_said_word_for_word_and_is_saved_as_said_before_clean_up():
     summary = check(good(quotes=[
         {"text": "Nobody has to break a rule.", "at": "00:06:12"},
         {"text": "Nobody needs to break any rule.", "at": "00:06:12"},  # reworded
-        {"text": "We hand them the keys, one reasonable decision at a time.", "at": "00:19:02"},  # "um" dropped
+        {"text": "We hand them the keys, one reasonable decision at a time.", "at": "00:19:02"},  # "um" cleaned out
         {"text": "And then what?", "at": "01:00:00"},  # said, at another time: the time is put right
-        {"text": "So walk me through it.", "at": "00:00:00"},
     ]))
 
     assert [(q["text"], q["time"]) for q in summary["quotes"]] == [
-        ("Nobody has to break a rule.", 372.0), ("And then what?", 1120.0), ("So walk me through it.", 0.0)]
+        ("Nobody has to break a rule.", 372.0),
+        ("We hand them the, um, keys, one reasonable decision at a time.", 1142.0),  # the raw words, "um" and all
+        ("And then what?", 1120.0)]
 
 
-def test_a_best_quote_is_saved_as_the_transcript_has_it_and_runs_at_most_3_sentences():
+def test_a_best_quote_is_saved_as_said_and_runs_at_most_3_sentences():
     summary = check(good(quotes=[
         {"text": "nobody has to break a rule", "at": "00:06:12"},  # the AI's own case and punctuation
         {"text": "Honestly, I think it looks pretty boring. Nobody has to break a rule.", "at": "00:06:12"},
@@ -107,7 +108,7 @@ def test_a_best_quote_is_saved_as_the_transcript_has_it_and_runs_at_most_3_sente
     ]))
 
     assert [q["text"] for q in summary["quotes"]] == [
-        "Nobody has to break a rule.", "Honestly, I think it looks pretty boring. Nobody has to break a rule.",
+        "Nobody has to break a rule.", "Honestly, I, I think it looks pretty boring. Nobody has to break a rule.",
         "And then what?"]
 
 
@@ -162,12 +163,13 @@ def test_an_ad_break_the_user_said_is_not_an_ad_stays_normal_talk():
     assert "And then what?" in [q["text"] for q in summary["quotes"]]
 
 
-def test_no_best_quote_left_after_the_checks_is_bad_output():
+def test_fewer_than_3_best_quotes_left_after_the_checks_is_bad_output():
     with pytest.raises(BadOutput):
         check(good(ad_breaks=[{"from": "00:18:40", "to": "00:18:40"}],
                    quotes=[{"text": "And then what?", "at": "00:18:40"},  # in the Ad break
-                           {"text": "Never said at all.", "at": "00:00:00"},
-                           {"text": "Nobody needs to break any rule.", "at": "00:06:12"}]))
+                           {"text": "Nobody has to break a rule.", "at": "00:06:12"},
+                           {"text": "So walk me through it.", "at": "00:00:00"},
+                           {"text": "Nobody needs to break any rule.", "at": "00:06:12"}]))  # never said
 
 
 # ── through the running app (fake YouTube, engines and `claude`) ──

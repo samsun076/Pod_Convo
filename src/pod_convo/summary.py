@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pod_convo import links
-from pod_convo.transcript import words
+from pod_convo.transcript import FILLERS, words
 
 PARTS = ("theme", "key_points", "topics", "guests", "mentioned", "quotes", "starters")
 FEWEST_KEY_POINTS, MOST_KEY_POINTS = 4, 6
@@ -168,24 +168,25 @@ def checked(reply: str, transcript: dict, raw: dict, description: str, not_ads: 
         })
     mentioned.sort(key=lambda m: not m["own_work"])  # the guest's own work first, then in the AI's order
 
-    raw_words = f" {links.plain_words(' '.join(w['text'] for w in words(raw)))} "
+    heard = words(raw)
+    raw_tokens = _cleaned([(token, i) for i, w in enumerate(heard) for token in links.plain_words(w["text"]).split()])
     said = [links.plain_words(line["text"]) for line in lines]
     quotes = []
     for quote in _list(given["quotes"], "quotes", at_least=FEWEST_QUOTES):
         text = _maybe(quote.get("text"))
         at = links.TIME.fullmatch(f"[{quote.get('at')}]") if isinstance(quote.get("at"), str) else None
         index = links.said_in(lines, said, links.seconds(at) if at else 0, text) if text else None
-        if index is None or f" {links.plain_words(text)} " not in raw_words:
-            continue  # not said word for word: dropped
-        if in_ad(lines[index]["start"]):
-            continue
-        text = _as_said(lines[index]["text"], text)  # the Transcript's own words and punctuation, not the AI's
-        if len(re.split(r"(?<=[.!?])\s+", text)) > MOST_QUOTE_SENTENCES:
+        if index is None or in_ad(lines[index]["start"]):
+            continue  # not in the Transcript word for word, or said in an Ad break: dropped
+        if len(re.split(r"(?<=[.!?])\s+", _as_said(lines[index]["text"], text))) > MOST_QUOTE_SENTENCES:
             continue  # too long to read on its own
+        text = _as_heard(heard, raw_tokens, text, lines[index]["start"])  # the raw words, before clean-up
+        if not text:
+            continue
         if all(q["time"] != lines[index]["start"] or q["text"] != text for q in quotes):
             quotes.append({"text": text, "time": lines[index]["start"], "speaker_id": lines[index]["speaker"]})
-    if not quotes:  # the AI gave at least 3; on real Episodes some are often dropped, and 1 or 2 still show
-        raise BadOutput("No Best quote was said word for word, outside the Ad breaks.")
+    if len(quotes) < FEWEST_QUOTES:
+        raise BadOutput(f"Fewer than {FEWEST_QUOTES} Best quotes were said word for word, outside the Ad breaks.")
 
     starters = given["starters"]
     if not isinstance(starters, list) or len(starters) < STARTERS or not all(_maybe(q) for q in starters[:STARTERS]):
@@ -220,6 +221,31 @@ def _ad_breaks(given, lines: list[dict], not_ads) -> list[dict]:
         if not any(overlaps(ad, other) for other in [*not_ads, *found]):
             found.append(ad)
     return sorted(found, key=lambda ad: ad["start"])
+
+
+def _cleaned(tokens: list[tuple[str, int]]) -> list[tuple[str, int]]:
+    """Words as clean-up leaves them, for matching: no fillers ("uh", "um"…), and a word said again right after
+    itself ("I, I") counted once. Each keeps where it came from."""
+    out: list[tuple[str, int]] = []
+    for token, where in tokens:
+        if token not in FILLERS and (not out or out[-1][0] != token):
+            out.append((token, where))
+    return out
+
+
+def _as_heard(heard: list[dict], tokens: list[tuple[str, int]], quote: str, near: float) -> str | None:
+    """`quote` as the speech-to-text engine heard it, before clean-up (fillers and stutters and all): the raw words
+    it spans, matched ignoring only what clean-up removes. The match nearest `near` (seconds). None: not there."""
+    wanted = [token for token, _ in _cleaned([(t, 0) for t in links.plain_words(quote).split()])]
+    if not wanted:
+        return None
+    found = [i for i in range(len(tokens) - len(wanted) + 1)
+             if tokens[i][0] == wanted[0] and [t for t, _ in tokens[i:i + len(wanted)]] == wanted]
+    if not found:
+        return None
+    best = min(found, key=lambda i: abs(heard[tokens[i][1]]["start"] - near))
+    first, last = tokens[best][1], tokens[best + len(wanted) - 1][1]
+    return " ".join(w["text"].strip() for w in heard[first:last + 1])
 
 
 def _as_said(line: str, quote: str) -> str:
