@@ -34,6 +34,7 @@
   --red: #e11d48;
   --redsoft: rgba(225, 29, 72, 0.08);
   --amber: #c27c0e;
+  --ambersoft: color-mix(in srgb, var(--amber) 14%, var(--bg)); /* a banner that waits (an AI to sign in) */
   --green: #15803d;
   --pop: #fff;
   --glass: rgba(255, 255, 255, 0.7);
@@ -65,6 +66,7 @@
   --red: #ff4d5e;
   --redsoft: rgba(255, 77, 94, 0.12);
   --amber: #ffbb3d;
+  --ambersoft: color-mix(in srgb, var(--amber) 14%, var(--bg));
   --green: #3ddc84;
   --pop: #1a1a1d;
   --glass: rgba(18, 18, 20, 0.72);
@@ -141,6 +143,7 @@
   --color-chip-foreground: var(--chip-ink);
   --color-red-soft: var(--redsoft);
   --color-amber: var(--amber);
+  --color-amber-soft: var(--ambersoft);
   --color-green: var(--green);
   --color-glass: var(--glass);
   --color-ink: var(--ink); /* the on-state of pill tabs: ink on bg */

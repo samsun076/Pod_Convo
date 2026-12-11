@@ -2,6 +2,7 @@
 (spec §8)."""
 
 import json
+import os
 
 import pytest
 from test_chat import ID, answered, chats, done  # noqa: F401  (`done` is a fixture)
@@ -28,7 +29,7 @@ def test_a_codex_chat_answers_in_a_clean_room_with_the_transcript_in_its_develop
         done, codex, episode_folder, monkeypatch, tmp_path):
     _, client = done
     home = tmp_path / "codex-home"  # the user's own Codex config: only read
-    home.mkdir()
+    home.mkdir(exist_ok=True)
     (home / "config.toml").write_text('[mcp_servers.blender]\ncommand = "uvx"\n\n[mcp_servers.node_repl]\ncommand = "x"\n')
     monkeypatch.setenv("CODEX_HOME", str(home))
     monkeypatch.setenv("OPENAI_API_KEY", "sk-should-not-pass")
@@ -87,12 +88,12 @@ def test_every_codex_chat_shares_one_app_server_which_stops_after_the_last_one_c
 
 def test_signed_out_codex_is_found_by_account_read_and_sign_in_opens_terminal_running_codex_login(opened, codex, mac):
     _, client = opened
-    assert client.get("/api/codex/sign-in").json() == {"signed_in": True}
+    assert client.get("/api/codex/sign-in").json()["signed_in"] is True
     codex.set(signed_out=True)  # account/read → account: null
-    assert client.get("/api/codex/sign-in").json() == {"signed_in": False}
+    assert client.get("/api/codex/sign-in").json()["signed_in"] is False
 
     assert client.post("/api/codex/sign-in").status_code == 200
-    assert mac.terminal == [f"{codex.path} login"]
+    assert mac.terminal == [f"CODEX_HOME={os.environ['CODEX_HOME']} {codex.path} login"]  # the same Codex config
 
 
 def test_a_question_to_a_signed_out_codex_says_so_plainly_and_starts_no_thread(done, codex):
@@ -182,4 +183,24 @@ def test_a_request_on_a_new_run_is_not_failed_by_the_old_run_ending(codex, tmp_p
 
     assert server.request("account/read", {})["account"]  # still waiting when the old run ends
     server.let_go()
+    server.close()
+
+
+def test_closing_a_codex_thread_mid_answer_ends_the_answer(codex, tmp_path):
+    """A Codex Chat deleted while it answers: its worker must not wait for that answer forever."""
+    import threading
+
+    from pod_convo.codex import Server, Thread
+    codex.set(hold=True, ignore_interrupt=True)
+    server = Server(lambda: str(codex.path), tmp_path / "room", linger=0)
+    thread = Thread(server, tmp_path, "Be brief.")
+    replies = []
+    asking = threading.Thread(target=lambda: replies.append(thread.ask("Hi?", lambda said: None)), daemon=True)
+    asking.start()
+    wait_for(lambda: codex.got("turn/start"))
+
+    thread.close()
+
+    asking.join(timeout=3)
+    assert replies and replies[0].stopped
     server.close()

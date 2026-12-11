@@ -2,6 +2,7 @@
 names, Write the Summary)."""
 
 import json
+import os
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -220,6 +221,11 @@ class AI:
         ai = self._ais.get(self._default() or "")
         return ai.id if ai and ai.installed() else None
 
+    def name(self) -> str:
+        """The Default AI's name ("Claude", "Codex"), for messages."""
+        ai = self._ais.get(self._default() or "")
+        return ai.name if ai else "The AI"
+
     def ask(self, instructions: str, text: str, job: Job, seconds: float) -> claude.Reply:
         """One question. Raises WaitForAI, Cancelled or claude.HelperFailed."""
         id = self.id()
@@ -302,6 +308,9 @@ def _named_by_user(transcript: dict) -> bool:
 SUMMARY_SECONDS = 10 * 60  # longest one try at the Summary may take
 DIDNT_COME_OUT = "The Summary didn't come out right."
 PRESS_RETRY = "Press Retry to write it again."
+TOO_BIG = "This Transcript is too big for {ai}."
+FAIL_SWITCH = "POD_CONVO_FAIL_SUMMARY"
+PICK_ROOMIER = "Pick a model with more room in Settings › AI, or another AI, then Retry."
 
 
 class WriteSummary(Step):
@@ -313,13 +322,17 @@ class WriteSummary(Step):
 
     id = "summary"
 
-    def __init__(self, ai: AI, settings_dir: Path, sponsorblock: Callable[[str], list[dict]]) -> None:
+    def __init__(self, ai: AI, settings_dir: Path, sponsorblock: Callable[[str], list[dict]],
+                 seconds: float = SUMMARY_SECONDS) -> None:
         self._ai, self._settings_dir, self._sponsorblock = ai, settings_dir, sponsorblock
+        self._seconds = seconds
 
     def ready_again(self, wait: dict) -> bool:
         return self._ai.ready_again(wait)
 
     def run(self, job: Job) -> None:
+        if os.environ.get(FAIL_SWITCH) == "1":  # debug only: as if the AI's reply was bad twice (no AI is asked)
+            raise StepFailed(DIDNT_COME_OUT, PRESS_RETRY, f"Forced to fail by {FAIL_SWITCH}=1 (debug switch).")
         transcript = json.loads((job.folder / "transcript.json").read_text())
         raw = json.loads((job.folder / "raw" / "speech-to-text.json").read_text())
         instructions = summary.instructions(self._settings_dir)
@@ -327,20 +340,28 @@ class WriteSummary(Step):
         asked = summary.question(job.episode, transcript, hints)
         started = time.monotonic()
         problems = []
+        ai = self._ai.name()
+        message = DIDNT_COME_OUT  # what the last try's trouble says to the user
         for _ in range(2):  # one silent retry
             try:
-                reply = self._ai.ask(instructions, asked, job, SUMMARY_SECONDS)
+                reply = self._ai.ask(instructions, asked, job, self._seconds)
             except claude.HelperFailed as failed:
                 problems.append(f"The AI stopped: {failed}")
+                message = f"{ai} stopped before the Summary was done."
                 continue
+            if reply.problem == "too_big":
+                raise StepFailed(TOO_BIG.format(ai=ai), PICK_ROOMIER, reply.error or "")
             if reply.error or reply.stopped:
-                problems.append(reply.error or f"No answer after {SUMMARY_SECONDS // 60} min.")
+                problems.append(reply.error or f"No answer after {self._seconds:g} s.")
+                message = f"{ai} couldn't write the Summary." if reply.error else \
+                    f"{ai} took too long to write the Summary."
                 continue
             try:
                 made = summary.checked(reply.text, transcript, raw, job.episode.get("description") or "",
                                        summary.not_ads(transcript))
             except summary.BadOutput as bad:
                 problems.append(f"{bad}\n\n{reply.text}")
+                message = DIDNT_COME_OUT
                 continue
             made = {"written": datetime.now(UTC).isoformat(timespec="microseconds"), "ai": reply.ai} | made
             now = json.loads((job.folder / "transcript.json").read_text())  # names may have changed meanwhile
@@ -348,4 +369,4 @@ class WriteSummary(Step):
             job.episode.setdefault("models", {})["summary"] = reply.ai
             job.episode.setdefault("timings", {})["summary"] = round(time.monotonic() - started, 1)
             return
-        raise StepFailed(DIDNT_COME_OUT, PRESS_RETRY, "\n\n---\n\n".join(problems))
+        raise StepFailed(message, PRESS_RETRY, "\n\n---\n\n".join(problems))

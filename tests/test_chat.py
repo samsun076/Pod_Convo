@@ -185,25 +185,33 @@ def test_stop_cuts_the_answer_short_with_the_cli_s_own_interrupt(done, claude):
 
 def test_when_claude_cannot_answer_the_chat_says_so(done, claude):
     _, client = done
-    claude.set(error="Not logged in · Please run /login")
+    claude.set(error="API Error: 529 Overloaded")
 
     ask(client, "What do they talk about?")
 
     error = answered(client)["messages"][1]["error"]
     assert error["message"] == "Claude couldn't answer."
-    assert error["details"] == "Not logged in · Please run /login"
+    assert error["details"] == "API Error: 529 Overloaded"
 
 
 # ── signed out, Stop, idle, usage limit (ticket 09) ──
 
 def test_the_sign_in_check_reads_claude_s_startup_reply(opened, claude):
     _, client = opened
-    assert client.get("/api/claude/sign-in").json() == {"signed_in": True}
+    assert client.get("/api/claude/sign-in").json()["signed_in"] is True
 
     claude.set(signed_out=True)  # the startup reply says `tokenSource: "none"`
 
-    assert client.get("/api/claude/sign-in").json() == {"signed_in": False}
+    assert client.get("/api/claude/sign-in").json()["signed_in"] is False
     assert not [m for m in claude.got() if m["type"] == "user"]  # checking asks no question
+
+
+def test_the_sign_in_check_says_when_claude_isnt_installed_with_its_official_install_line(opened, claude):
+    _, client = opened
+    claude.path.unlink()
+
+    assert client.get("/api/claude/sign-in").json() == {
+        "signed_in": None, "installed": False, "install_command": "curl -fsSL https://claude.ai/install.sh | bash"}
 
 
 def test_sign_in_opens_terminal_running_the_real_claude_login_for_the_same_config(opened, claude, mac, monkeypatch,
@@ -225,6 +233,30 @@ def test_signed_out_mid_chat_says_so_plainly(done, claude):
     error = answered(client)["messages"][1]["error"]
     assert error["kind"] == "signed_out"
     assert error["message"] == "Claude isn't signed in."
+
+
+def test_an_expired_login_mid_chat_is_signed_out_too(done, claude):
+    _, client = done
+    claude.set(error='API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token '
+                     'has expired. Please obtain a new token or refresh your existing token."}} · Please run /login')
+
+    ask(client, "What do they talk about?")
+
+    error = answered(client)["messages"][1]["error"]
+    assert error["kind"] == "signed_out"
+    assert error["message"] == "Claude isn't signed in."
+
+
+def test_a_transcript_too_big_for_the_ai_says_so_plainly(done, claude):
+    _, client = done
+    claude.set(error="Prompt is too long")
+
+    ask(client, "What do they talk about?")
+
+    error = answered(client)["messages"][1]["error"]
+    assert error["kind"] == "too_big"
+    assert error["message"] == "This Transcript is too big for Claude."
+    assert error["advice"] == "Pick a model with more room in Settings › AI, or start a Chat with another AI."
 
 
 def test_a_usage_limit_says_when_it_resets_and_does_not_carry_on_by_itself(done, claude):
@@ -397,3 +429,38 @@ def test_a_chat_about_a_topic_is_named_after_it_and_the_ai_gets_its_time_range(d
     answered(client)
     assert ('This Chat is about the Topic "What “takeover” actually means", from [00:03:41] to [00:16:05].'
             in claude.runs()[0]["prompt"])
+
+
+def test_an_answer_written_while_the_episode_folder_moves_to_another_disk_is_kept(done, claude, monkeypatch,
+                                                                                tmp_path):
+    import errno
+    import shutil
+    _, client = done
+    claude.set(seconds=0.3)
+    ask(client, "What do they talk about?")
+
+    def rename(src, dst):  # another disk: folders are copied
+        raise OSError(errno.EXDEV, "Cross-device link", str(src))
+
+    def slow_copy(src, dst, *more, copy=shutil.copytree):  # the answer comes in after the copy, before the old one
+        copy(src, dst, *more)                                  # goes
+        if not more:  # the Episode folder itself, not a folder inside it
+            time.sleep(1)
+
+    monkeypatch.setattr("pod_convo.library.os.rename", rename)
+    monkeypatch.setattr("pod_convo.library.shutil.copytree", slow_copy)
+    moved = client.post("/api/settings/episode-folder", json={"folder": str(tmp_path / "Elsewhere")})
+    assert moved.status_code == 200, moved.text
+
+    assert answered(client)["messages"][1]["text"] == "Bees."
+
+
+def test_a_rename_that_only_changes_case_keeps_one_file_with_no_number(done, episode_folder):
+    _, client = done
+    chat = ask(client, "what now?").json()["chat"]
+    answered(client)
+
+    client.patch(f"/api/episodes/{ID}/chats/{chat['id']}", json={"name": "What now?"})
+
+    files = sorted(path.name for path in next(episode_folder.glob("*/*")).glob("chats/*"))
+    assert len(files) == 2 and files[0].endswith(" What now-.json") and files[1].endswith(" What now-.md")

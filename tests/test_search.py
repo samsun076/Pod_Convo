@@ -88,3 +88,34 @@ def test_search_keeps_only_what_it_needs_in_memory(tmp_path):
         tracemalloc.stop()
 
     assert kept < 2_000_000  # 1,000 lines; their 60,000 word times would take ~15 MB
+
+
+def test_a_line_whose_speaker_is_not_in_the_list_still_shows_a_speaker(tmp_path):
+    put(tmp_path, "episode0001", "Episode 1", "Some Show", [("S1", 0.0, "Hello there."), ("S7", 5.0, "Hello back.")])
+    (tmp_path / "Some Show" / "2026-11-17 Episode 1 [episode0001]" / "transcript.json").write_text(json.dumps({
+        "speakers": [{"id": "S1", "name": "Ann", "role": None, "confirmed": True}],
+        "lines": [{"speaker": "S1", "start": 0.0, "end": 5, "text": "Hello there."},
+                  {"speaker": "S7", "start": 5.0, "end": 9, "text": "Hello back."}]}))
+
+    [found] = Search()(Library(tmp_path), "hello")
+
+    assert [line["speaker"] for line in found["lines"]] == ["Ann", "Speaker 7"]
+
+
+def test_a_deleted_episode_is_dropped_from_memory_too(tmp_path):
+    import gc
+    import shutil
+    put(tmp_path, "episode0001", "Episode 1", "Some Show", [("S1", i * 5.0, f"Hello there, line {i}.") for i in range(5000)])
+    find = Search()
+    tracemalloc.start()
+    try:
+        assert find(Library(tmp_path), "hello")
+        gc.collect()
+        holding, _ = tracemalloc.get_traced_memory()
+        shutil.rmtree(tmp_path / "Some Show")
+        assert find(Library(tmp_path), "hello") == []
+        gc.collect()
+        after, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert holding > 500_000 and after < holding / 5

@@ -17,6 +17,7 @@ FAILED = {
     "id": "ytdlp_update",
     "message": "Pod_Convo couldn't update its YouTube downloader.",
     "advice": "Downloads may fail until it can. It tries again by itself.",
+    "button": "Try again",
 }
 
 

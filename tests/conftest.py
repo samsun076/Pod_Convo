@@ -34,6 +34,15 @@ def no_helper_download(monkeypatch):
     monkeypatch.setenv("POD_CONVO_HELPER_URL", "http://127.0.0.1:9/no-helper.tar.gz")
 
 
+@pytest.fixture(autouse=True)
+def own_codex_home(tmp_path, monkeypatch):
+    """Codex reads its config (the MCP servers to switch off) from CODEX_HOME. Tests point it at an empty folder, so
+    none of them reads the user's real ~/.codex."""
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+
+
 @pytest.fixture
 def free_port() -> int:
     return _free_port()
@@ -154,6 +163,7 @@ class FakeMac:
         self.internet = True
         self.terminal: list[str] = []  # commands run in a new Terminal window
         self.shown: list = []  # paths shown in Finder
+        self.free = 100_000_000_000  # bytes free on the disk
 
     def run_in_terminal(self, command: str) -> None:
         self.terminal.append(command)
@@ -177,6 +187,9 @@ class FakeMac:
 
     def online(self) -> bool:
         return self.internet
+
+    def free_bytes(self, path) -> int:
+        return self.free
 
 
 RAW = {"segments": [{"start": 0.0, "end": 2.0, "text": "Welcome back.", "words": [

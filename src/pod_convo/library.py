@@ -128,10 +128,11 @@ class Library:
         self.save(folder, episode)
         return episode
 
-    def move(self, to: Path) -> None:
+    def move(self, to: Path) -> list[Path]:
         """Move every Episode folder to the root `to`, keeping `<Show>/<Episode>`. All or nothing: if one can't go,
-        the ones already moved go back and only our own copies are removed. The originals are deleted only once
-        every Episode is safely in `to`. Raises OSError."""
+        the ones already moved go back and only our own copies are removed (raises OSError). On the same disk each
+        folder is just renamed. On another disk each is copied, and the originals are kept: they are returned, to be
+        removed with `remove_originals` once the new folder is in use."""
         folders = sorted({path.parent for path in self.root.glob("*/*/episode.json")})
         targets = [to / folder.parent.name / folder.name for folder in folders]
         taken = next((t for t in targets if t.exists()), None)
@@ -159,10 +160,22 @@ class Library:
             for folder in sorted(made, key=lambda d: len(d.parts), reverse=True):
                 _remove_if_empty(folder)
             raise
-        for folder, _ in copied:
-            shutil.rmtree(folder)
-        for show in {folder.parent for folder in folders}:
+        for show in {folder.parent for folder, _ in renamed}:
             _remove_if_empty(show)
+        return [folder for folder, _ in copied]
+
+    @staticmethod
+    def remove_originals(originals: list[Path]) -> list[Path]:
+        """Remove the old copies left by a move to another disk. Returns those that couldn't be (fully) removed."""
+        left = []
+        for folder in originals:
+            try:
+                shutil.rmtree(folder)
+            except OSError:
+                left.append(folder)
+        for show in {folder.parent for folder in originals}:
+            _remove_if_empty(show)
+        return left
 
     @staticmethod
     def save(folder: Path, episode: dict) -> None:

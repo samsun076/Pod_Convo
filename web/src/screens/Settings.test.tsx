@@ -128,6 +128,22 @@ test('moving the Episode folder asks first, then moves them', async () => {
   expect(sent).toContainEqual({ method: 'POST', url: '/api/settings/episode-folder', body: { folder: '/Volumes/Big/Pods' } })
 })
 
+test('a move to another disk whose old copies could not all be removed says what is left behind', async () => {
+  moveAnswer = {
+    status: 200,
+    body: { ...settings(), episode_folder: '/Volumes/Big/Pods', left_behind: ['/Users/me/Pod_Convo/Show/2026-11-17 Ep [x]'] },
+  }
+  await openSettings()
+  fireEvent.click(await screen.findByRole('button', { name: 'Move…' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'New Episode folder' }), { target: { value: '/Volumes/Big/Pods' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+
+  expect(await screen.findByText('/Volumes/Big/Pods · 2 Episodes')).toBeInTheDocument()
+  const note = screen.getByRole('status', { name: 'Moved. 1 old copy is still in the old folder.' })
+  expect(note).toHaveTextContent('Everything is safe in the new folder. Delete the old copy in Finder when you like.')
+})
+
 test('a move that fails says why and keeps the old folder', async () => {
   moveAnswer = { status: 409, body: { detail: "An Episode is being processed. Move the folder once it's done." } }
   await openSettings()

@@ -15,9 +15,9 @@ export function App() {
   const route = useRoute()
   const gone = useServerGone()
   useEffect(() => {
-    // The first open shows the Setup page (spec §4) before Home.
+    // The first open shows the Setup page (spec §4) before anything else, whatever page it opened on.
     void getSetup().then((setup) => {
-      if (setup?.show && !location.hash) openSetup()
+      if (setup?.show && location.hash !== '#/setup') openSetup()
     })
   }, [])
   if (gone) return <Stopped />

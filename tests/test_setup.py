@@ -62,9 +62,10 @@ def test_a_failing_download_is_tried_3_more_times_then_shows_red_with_a_banner_a
     assert "No internet" in setup(client)["models"]["error"]
     [problem] = client.get("/api/problems").json()["problems"]
     assert problem["id"] == "models" and "No internet" in problem["details"]
+    assert problem["button"] == "Retry"
 
     models.error = None
-    assert client.post("/api/models/retry").status_code == 200
+    assert client.post("/api/problems/models/fix").status_code == 200
     wait_for(lambda: setup(client)["models"]["state"] == "ready")
     assert client.get("/api/problems").json()["problems"] == []
 
@@ -170,3 +171,15 @@ def test_an_episode_waiting_for_models_that_failed_for_good_is_not_work(opened, 
     wait_for(lambda: setup(client)["models"]["state"] == "failed")
     assert status(client, "1bR0gtecoHU")["note"] == "Waiting for models…"
     assert app.state.busy() is False  # fixing it needs the window (Retry)
+
+
+def test_a_download_that_breaks_outside_its_retries_turns_red_instead_of_sticking(opened, models, settings_dir):
+    _, client = opened
+    wait_for(lambda: setup(client)["models"]["state"] == "downloading")
+    settings_dir.chmod(0o500)  # "all here" can't be saved
+    try:
+        models.finish()
+        wait_for(lambda: setup(client)["models"]["state"] == "failed")
+        assert [p["id"] for p in client.get("/api/problems").json()["problems"]] == ["models"]
+    finally:
+        settings_dir.chmod(0o700)

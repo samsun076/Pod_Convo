@@ -55,7 +55,8 @@ export function SummaryView({
         </ol>
       </Part>
       <Part title="Topic timeline">
-        <ol className="flex flex-col">
+        {/* One time column for every row, as wide as the widest chip (an h:mm:ss one is wider than m:ss). */}
+        <ol className="grid grid-cols-[minmax(var(--spacing-chapter-time),max-content)_1fr] gap-x-toast-gap">
           {timeline(summary).map((row) =>
             row.ad ? (
               <AdRow key={`ad-${row.ad.start}`} ad={row.ad} player={player} />
@@ -251,7 +252,7 @@ function TopicRow({
   onAsk: (topic: Topic) => void
 }) {
   return (
-    <li className="group grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y">
+    <li className="group col-span-2 grid grid-cols-subgrid items-baseline py-chapter-y">
       <span>
         <TimeChip seconds={topic.start} player={player} />
       </span>
@@ -274,7 +275,7 @@ function TopicRow({
 /** An Ad break in the Topic timeline: a small grey "Ad" block. */
 function AdRow({ ad, player }: { ad: AdBreak; player: Player }) {
   return (
-    <li className="grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y">
+    <li className="col-span-2 grid grid-cols-subgrid items-baseline py-chapter-y">
       <span>
         <TimeChip seconds={ad.start} player={player} />
       </span>

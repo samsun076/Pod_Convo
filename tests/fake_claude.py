@@ -67,6 +67,9 @@ for line in sys.stdin:
     if message.get("type") != "user":
         continue
     time.sleep(scenario.get("seconds", 0))  # a slow answer
+    if scenario.get("crash"):  # it dies mid-answer
+        sys.stderr.write("Segmentation fault: 11\n")
+        sys.exit(139)
     if scenario.get("error"):
         say({"type": "result", "subtype": "success", "is_error": True, "result": scenario["error"], "session_id": session})
         continue

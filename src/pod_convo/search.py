@@ -43,7 +43,10 @@ class Search:
         if not words:
             return []
         found = []
-        for folder, episode in library.episodes():
+        episodes = library.episodes()
+        for gone in set(self._read) - {folder for folder, _ in episodes}:  # deleted or moved: forget it
+            del self._read[gone]
+        for folder, episode in episodes:
             named = all(word in f"{episode['title']} {episode['show']}".lower() for word in words)
             said = [line for line in self._lines(folder) if all(word in line.lower for word in words)]
             if not named and not said:
@@ -75,7 +78,8 @@ class Search:
             try:
                 transcript = json.loads(path.read_text())
                 names = links.speaker_names(transcript)
-                lines = [Said(line["start"], names.get(line["speaker"], ""), line["text"], line["text"].lower())
+                lines = [Said(line["start"], names.get(line["speaker"]) or links.unnamed(line["speaker"], 0),
+                              line["text"], line["text"].lower())
                          for line in transcript["lines"]]
             except (OSError, ValueError, KeyError, TypeError):
                 continue

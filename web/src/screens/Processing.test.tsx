@@ -146,6 +146,15 @@ test('a failed yt-dlp update shows as a banner until it is fixed', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
+test('a Chat with no Transcript because the Episode broke says to Retry on the left', async () => {
+  library = [failed]
+  location.hash = '#/episode/1bR0gtecoHU'
+  render(<App />)
+  const chat = await screen.findByRole('region', { name: 'Chat' })
+  expect(await within(chat).findByRole('heading', { name: 'No Chat for this Episode yet.' })).toBeInTheDocument()
+  expect(chat).toHaveTextContent('Chat needs the Transcript. Retry on the left.')
+})
+
 test('a failed Episode can still be cancelled from its Hub', async () => {
   library = [failed]
   location.hash = '#/episode/1bR0gtecoHU'

@@ -453,6 +453,9 @@ class Thread:
             if self._closed:
                 return
             self._closed = True
+        if self._busy and self._events:  # an answer is being waited for: it ends here, cut short
+            self._stopping = True
+            self._events.put(_STOP)
         if self._thread:
             self._server.unlisten(self._thread)
             if self._server.running(self._run):
@@ -471,6 +474,8 @@ def _problem(info, limits: dict) -> tuple[str | None, float | None]:
     if info == "unauthorized" or isinstance(info, dict) and any(
             isinstance(v, dict) and v.get("httpStatusCode") == 401 for v in info.values()):
         return "signed_out", None
+    if info == "contextWindowExceeded":
+        return "too_big", None
     if info == "usageLimitExceeded":
         windows = [w for w in (limits.get("primary"), limits.get("secondary")) if isinstance(w, dict)]
         full = [w.get("resetsAt") for w in windows if (w.get("usedPercent") or 0) >= 100 and w.get("resetsAt")]
@@ -482,6 +487,7 @@ class Codex:
     """Codex as one of the app's AIs (see claude.Claude for the same shape)."""
 
     id, name = "codex", NAME
+    INSTALL_COMMAND = "npm install -g @openai/codex"  # the official one-line install
 
     def __init__(self, cli: Callable[[], str | None], room: Path, linger: float = LINGER_SECONDS) -> None:
         self._cli = cli
