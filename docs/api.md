@@ -39,7 +39,8 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
 | `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
 | `chat` | `{ "episode": "<video id>", "chat": <Chat> }` | A Chat changed: a question was asked, or an answer was saved. |
-| `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words. |
+| `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words (without its closing list of moments). |
+| `kept` | `{ "episode": "<video id>", "kept": [ <Kept answer>, … ] }` | An answer was kept or let go. The full list, newest first. |
 
 Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
 
@@ -146,6 +147,7 @@ The user's own `claude` answers, grounded in the Episode's Transcript (spec §8)
 - **Signed out:** the startup reply to `initialize` says `account.tokenSource: "none"` (see `GET /api/claude/sign-in`). Mid-chat, an answer that comes back `is_error` after an `authentication_failed` (or a 401) is saved as an error with `kind: "signed_out"`; the helper is then stopped, so the next question sees the new login.
 - **Usage limit:** an answer that comes back `is_error` after a `rate_limit` (or a `rate_limit_event` with `status: "rejected"`) is saved as an error with `kind: "usage_limit"`: "Claude hit its usage limit. It resets at 4 pm." (the time from the event's `resetsAt`). Nothing is asked again by itself.
 - **System prompt:** how to answer, then the whole Transcript, one line per paragraph: `[hh:mm:ss] <Speaker name>: <text>` (unnamed Speakers are "Speaker 1", "Speaker 2"…). Written to `<settings folder>/ai-room/<Chat id>.md` each time the helper starts.
+- **Time links** (spec §6.6): the AI cites a Transcript line by its time, `[hh:mm:ss]` (also read: `[h:mm:ss]`, `[mm:ss]`, a range as its start), and ends with `Moments:` and 2–4 lines of `[hh:mm:ss] "<quote>"`. When the answer is saved the app checks them: each citation becomes the start of the line it points at (the line starting in that second, else the one being said then), written back as `[hh:mm:ss]`; one that points at nothing is **dropped** from the text. A moment counts only if its quote is really in that line (or one next to it), word for word (case and punctuation aside). The `Moments:` list never shows in the text or the draft.
 - **No tools, clean room:** `--tools ""`; `--setting-sources ""` and `--strict-mcp-config` keep out the user's settings, hooks, plugins and MCP servers; `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keep out every CLAUDE.md and auto-memory. It runs in the empty folder `<settings folder>/ai-room/`.
 - **Billing:** `ANTHROPIC_API_KEY`, `CODEX_API_KEY` and `OPENAI_API_KEY` are removed from its environment, so it always uses the user's login.
 - `claude` is found on `PATH`, else in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`.
@@ -167,7 +169,7 @@ A **Chat** as the API gives it:
 ```
 
 - `name`: the first question.
-- `messages`: in order. An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details", "kind"? }` (it broke; show it inline). `kind` is `"signed_out"` or `"usage_limit"` when it's one of those.
+- `messages`: in order. An answer has `links` (one per Transcript line it cites, in order: `{ "time": 1120.4, "speaker": "Paul", "quote": "<short quote>" }`, `time` is the line's start in seconds, `quote` the AI's checked quote for that line or the line's first sentence) and `moments` (2–4 of the same shape, for the cards under it: the AI's checked moments, topped up from `links`; fewer if it cites fewer lines). An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details", "kind"? }` (it broke; show it inline). `kind` is `"signed_out"` or `"usage_limit"` when it's one of those.
 - `queued`: follow-ups asked while an answer was being written. They wait their turn (no steering) and go into `messages` only when it comes, so each answer always sits right after its own question.
 - `answering`: a question is waiting for its answer. `draft`: the answer being written right now (`status` is one quiet line: "Opening Claude…", "Reading the Transcript…", "Writing…"), else `null`.
 
@@ -188,6 +190,27 @@ Is the user's `claude` signed in? It is started like a helper (same flags, same 
 
 #### `POST /api/claude/sign-in`
 **Sign in**: opens a macOS Terminal window running the real `claude auth login` (with the same `CLAUDE_CONFIG_DIR`, if one is set). Never our own login screen. `200` `{}`. `404` no `claude`.
+
+### Kept answers
+
+A Kept answer is a copy, so it stays even if its Chat is deleted (spec §9 Kept tab). Saved in the Episode folder as `kept.json` (`{ "kept": [ … ] }`, oldest first) plus a `kept.md` twin (newest first, times linked to YouTube at that second, the moments listed, "from ‹Chat›").
+
+```json
+{ "id": "f00dfeed1234", "question": "Who is the guest?", "answer": "Paul Christiano [00:18:40].",
+  "links": [ <link> ], "moments": [ <link> ], "chat": "a1b2c3d4e5f6", "chat_name": "Who is the guest?",
+  "message": 1, "kept": "2026-12-11T11:02:10-05:00" }
+```
+
+`message` is the answer's place in its Chat's `messages` (so the Chat can show it as Kept).
+
+#### `GET /api/episodes/{id}/kept`
+`{ "kept": [ <Kept answer>, … ] }`, newest first. `404` no such Episode.
+
+#### `POST /api/episodes/{id}/kept`
+Keep an answer. Body: `{ "chat": "<Chat id>", "message": 1 }`. `201` `{ "kept": <Kept answer> }`; `200` with the same if it was already kept. `404` no such Episode or Chat. `422` that message isn't an answer (a question, or one that broke). A `kept` event follows.
+
+#### `DELETE /api/episodes/{id}/kept/{kept}`
+Let a Kept answer go. `200` `{}`. `404` no such Episode or Kept answer. A `kept` event follows.
 
 ### `POST /api/episodes/{id}/retry`
 Put a `failed` Episode back in line, **at the end**. It resumes from the step that failed.

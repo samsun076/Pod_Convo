@@ -1,5 +1,6 @@
-import { ArrowLeft, Check, RotateCw, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowLeft, Bookmark, Check, RotateCw, TriangleAlert } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Answer } from '@/components/Answer'
 import { ChatPane } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Progress } from '@/components/Progress'
@@ -8,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { cancelEpisode, getEpisode, retryEpisode, thumbnailUrl, type Episode, type YouTubeInfo } from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
 import { about, day, estimate, length, STEPS, statusText } from '@/lib/format'
+import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
 import { openHome } from '@/lib/route'
@@ -28,6 +30,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const player = usePlayer(id)
   const transcript = useTranscript(episode)
   const divider = useDivider()
+  const kept = useKept(id)
+  const count = kept.all.length
 
   useEffect(() => {
     getEpisode(id).then((found) => {
@@ -64,6 +68,15 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
             <span aria-hidden className="text-dim">/</span>
             <span className="truncate font-display text-crumb">{episode.title}</span>
           </div>
+        )}
+        {episode && count > 0 && (
+          <button
+            onClick={() => setTab('Kept')}
+            className="ml-auto flex h-pill shrink-0 items-center gap-button-gap rounded-pill bg-card2 px-pill-x text-button font-medium"
+          >
+            <Bookmark aria-hidden className="size-icon-sm" />
+            Kept <span className="text-muted-foreground">{count}</span>
+          </button>
         )}
         {already && episode && (
           <span className="ml-auto flex shrink-0 items-center gap-button-gap rounded-pill bg-chip px-small-button-x py-meta-gap text-meta font-medium text-chip-foreground">
@@ -109,6 +122,12 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                     )}
                   >
                     {name}
+                    {name === 'Kept' && count > 0 && (
+                      <>
+                        {' '}
+                        <span className="text-tab-count opacity-60">{count}</span>
+                      </>
+                    )}
                   </button>
                 ))}
                 {episode.status === 'working' && (
@@ -121,7 +140,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
               <div role="tabpanel" aria-label={tab} className="min-h-0 flex-1 overflow-auto px-pane-x pt-pane-top pb-pane-bottom">
                 {tab === 'Summary' && <SummaryTab episode={episode} youtube={youtube} player={player} onChange={setEpisode} />}
                 {tab === 'Transcript' && <TranscriptTab episode={episode} transcript={transcript} player={player} />}
-                {tab === 'Kept' && <p className="text-muted-foreground">Nothing kept yet. Press Keep under any Chat answer.</p>}
+                {tab === 'Kept' && <KeptTab kept={kept} player={player} />}
               </div>
             </>
           )}
@@ -140,7 +159,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
           <span className="absolute inset-y-0 left-1/2 w-px bg-border group-hover:w-0.5 group-hover:bg-primary group-active:w-0.5 group-active:bg-primary" />
         </div>
         <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ChatPane id={id} open={transcript.done} player={player} />
+          <ChatPane id={id} open={transcript.done} player={player} kept={kept} />
         </section>
       </div>
     </div>
@@ -278,6 +297,12 @@ function Steps({ episode }: { episode: Episode }) {
 /** Paragraphs with Speaker and start time; click a time to jump there. The playing one is bright. */
 function TranscriptTab({ episode, transcript, player }: { episode: Episode; transcript: Transcript; player: Player }) {
   const playing = currentLine(transcript.lines, player.time)
+  const paragraphs = useRef<(HTMLElement | null)[]>([])
+  const { jumped } = player
+  useEffect(() => {
+    // a ▶ chip anywhere jumped the video: show that moment here too
+    if (jumped) paragraphs.current[currentLine(transcript.lines, jumped.seconds)]?.scrollIntoView?.({ block: 'center' })
+  }, [jumped, transcript.lines])
   const making = !transcript.done && episode.status === 'working' && episode.step === 'transcript'
   if (!transcript.lines.length && !making) {
     return <p className="text-muted-foreground">The Transcript shows here as soon as it is being made.</p>
@@ -287,6 +312,9 @@ function TranscriptTab({ episode, transcript, player }: { episode: Episode; tran
       {transcript.lines.map((line, i) => (
         <article
           key={`${line.start}-${i}`}
+          ref={(element) => {
+            paragraphs.current[i] = element
+          }}
           aria-current={i === playing || undefined}
           className={cn(
             'relative mb-para',
@@ -321,5 +349,23 @@ function SpeakerMark({ transcript, id }: { transcript: Transcript; id: string })
       </i>
       {name}
     </span>
+  )
+}
+
+/** The Kept answers for this Episode, newest first: question, answer with its ▶ chips, and which Chat it came from. */
+function KeptTab({ kept, player }: { kept: Kept; player: Player }) {
+  if (!kept.all.length) return <p className="text-muted-foreground">Nothing kept yet. Press Keep under any Chat answer.</p>
+  return (
+    <div className="flex flex-col gap-kept-gap">
+      {kept.all.map((entry) => (
+        <article key={entry.id} className="rounded-lg px-kept-x py-kept-y shadow-hairline">
+          <h3 className="mb-kept-q text-kept-q font-semibold">{entry.question}</h3>
+          <Answer text={entry.answer} links={entry.links} player={player} className="text-kept [&_p:last-child]:mb-0" />
+          <small className="mt-kept-meta block text-meta text-muted-foreground">
+            Kept {day(entry.kept.slice(0, 10))} · from “{entry.chat_name}”
+          </small>
+        </article>
+      ))}
+    </div>
   )
 }

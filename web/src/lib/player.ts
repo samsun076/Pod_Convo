@@ -58,6 +58,8 @@ export type Player = {
   seek: (seconds: number) => void
   /** Where the video is, in seconds; null until it has started playing. */
   time: number | null
+  /** The last place `seek` jumped to (a new object each jump), so a list can scroll there. */
+  jumped: { seconds: number } | null
 }
 
 export function usePlayer(videoId: string): Player {
@@ -66,6 +68,7 @@ export function usePlayer(videoId: string): Player {
   const ready = useRef(false)
   const pending = useRef<number | null>(null) // a seek asked for before the player was ready
   const [time, setTime] = useState<number | null>(null)
+  const [jumped, setJumped] = useState<{ seconds: number } | null>(null)
   const [playing, setPlaying] = useState(false)
 
   useEffect(() => {
@@ -113,6 +116,7 @@ export function usePlayer(videoId: string): Player {
   }, [playing])
 
   const seek = useCallback((seconds: number) => {
+    setJumped({ seconds })
     if (!player.current || !ready.current) {
       pending.current = seconds
       return
@@ -122,5 +126,5 @@ export function usePlayer(videoId: string): Player {
     setTime(seconds)
   }, [])
 
-  return { ref: setElement, seek, time }
+  return { ref: setElement, seek, time, jumped }
 }

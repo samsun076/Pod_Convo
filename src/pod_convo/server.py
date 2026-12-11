@@ -6,6 +6,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from pod_convo import claude as claude_cli
 from pod_convo import settings
 from pod_convo import speakers
 from pod_convo import speech as speech_slot
-from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotFound
+from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
@@ -60,6 +61,11 @@ class Codes:
 
 class Question(BaseModel):
     text: str
+
+
+class Keep(BaseModel):
+    chat: str  # the Chat's id
+    message: int  # the answer's place in the Chat's messages
 
 
 class StopHow(BaseModel):
@@ -230,13 +236,15 @@ def create_app(
             raise HTTPException(409, "The Transcript is done, so it can't be cancelled")
         return {}
 
-    def chat_call(call: Callable[[], dict]) -> dict:
+    def chat_call(call: Callable[[], Any]) -> Any:
         try:
             return call()
         except NotFound:
             raise HTTPException(404, "No such Episode or Chat")
         except Locked:
             raise HTTPException(409, "Chat opens when the Transcript is done.")
+        except NotAnswer:
+            raise HTTPException(422, "Only an answer can be kept")
 
     @app.get("/api/episodes/{id}/chats")
     def list_chats(id: str) -> dict:
@@ -257,6 +265,20 @@ def create_app(
     @app.post("/api/episodes/{id}/chats/{chat}/stop")
     def stop_answer(id: str, chat: str, how: StopHow | None = None) -> dict:
         chat_call(lambda: chats.stop(id, chat, force=bool(how and how.force)) or {})
+        return {}
+
+    @app.get("/api/episodes/{id}/kept")
+    def list_kept(id: str) -> dict:
+        return {"kept": chat_call(lambda: chats.kept(id))}
+
+    @app.post("/api/episodes/{id}/kept", status_code=201)
+    def keep(id: str, keep: Keep) -> JSONResponse:
+        entry, new = chat_call(lambda: chats.keep(id, keep.chat, keep.message))
+        return JSONResponse({"kept": entry}, status_code=201 if new else 200)
+
+    @app.delete("/api/episodes/{id}/kept/{kept}")
+    def let_go(id: str, kept: str) -> dict:
+        chat_call(lambda: chats.let_go(id, kept) or {})
         return {}
 
     @app.get("/api/claude/sign-in")

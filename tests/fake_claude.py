@@ -83,7 +83,7 @@ for line in sys.stdin:
         say({"type": "result", "subtype": "success", "is_error": True, "result": said, "session_id": session})
         continue
     for recorded_message in recorded:
-        out = json.loads(json.dumps(recorded_message).replace("Bees.", answer))
+        out = json.loads(json.dumps(recorded_message).replace("Bees.", json.dumps(answer)[1:-1]))
         if "session_id" in out:
             out["session_id"] = session
         if (scenario.get("hold") or scenario.get("stuck")) and out["type"] == "assistant":

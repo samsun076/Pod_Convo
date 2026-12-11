@@ -10,18 +10,21 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from pod_convo import claude
+from pod_convo import claude, links
 from pod_convo.events import EventBus
 from pod_convo.library import Library, safe_name
 
 IDLE_SECONDS = 10 * 60  # a helper with nothing to do this long is stopped; the next question resumes its session
 NAME_LENGTH = 80
 AI_NAMES = {"claude": "Claude"}
-TIME = re.compile(r"\[(\d{1,2}):(\d{2}):(\d{2})(?:\s*[–-]\s*[\d:]+)?\]")  # [hh:mm:ss] in an answer (a range: its start)
 
 
 class NotFound(Exception):
     pass
+
+
+class NotAnswer(Exception):
+    """Only a Chat answer can be kept."""
 
 
 class Locked(Exception):
@@ -30,7 +33,7 @@ class Locked(Exception):
 
 def system_prompt(episode: dict, transcript: dict) -> str:
     """What the AI is told before any question: how to answer, then the whole Transcript (Speaker names + times)."""
-    names = speaker_names(transcript)
+    names = links.speaker_names(transcript)
     date = episode.get("upload_date") or ""
     out = [
         "You answer questions about one podcast Episode, using its Transcript below.",
@@ -47,18 +50,8 @@ def system_prompt(episode: dict, transcript: dict) -> str:
         "",
         "Transcript:",
     ]
-    out += [f"[{_clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
+    out += [f"[{links.clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
     return "\n".join(out) + "\n"
-
-
-def speaker_names(transcript: dict) -> dict[str, str]:
-    """Speaker id → name, or "Speaker 1", "Speaker 2"… in list order."""
-    return {s["id"]: s.get("name") or f"Speaker {n}" for n, s in enumerate(transcript["speakers"], start=1)}
-
-
-def _clock(seconds: float) -> str:
-    s = int(seconds)
-    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 
 def _name(question: str) -> str:
@@ -73,12 +66,8 @@ def _now() -> str:
 
 def markdown(chat: dict, episode: dict) -> str:
     """The people-readable twin. Times in answers link to YouTube at that second."""
-    url = episode.get("url") or f"https://www.youtube.com/watch?v={episode['id']}"
+    url = _url(episode)
     ai = AI_NAMES.get(chat["ai"], chat["ai"])
-
-    def link(match: re.Match) -> str:
-        h, m, s = map(int, match.groups())
-        return f"[{match.group(1)}:{match.group(2)}:{match.group(3)}]({url}&t={h * 3600 + m * 60 + s}s)"
 
     out = [f"# {chat['name']}", "", f"**Episode:** {episode['title']}  ", f"**AI:** {ai} · your login  ",
            f"**Started:** {chat['started']}", ""]
@@ -88,8 +77,24 @@ def markdown(chat: dict, episode: dict) -> str:
         elif message.get("error"):
             out += [f"**{ai}:** _{message['error']['message']}_", ""]
         else:
-            out += [f"**{ai}:** {TIME.sub(link, message['text'])}" + (" _(stopped)_" if message.get("stopped") else ""), ""]
+            out += [f"**{ai}:** {links.linked(message['text'], url)}" + (" _(stopped)_" if message.get("stopped") else ""), ""]
     return "\n".join(out)
+
+
+def kept_markdown(kept: list[dict], episode: dict) -> str:
+    """The people-readable twin of kept.json, newest first. Times link to YouTube at that second."""
+    url = _url(episode)
+    out = ["# Kept answers", "", f"**Episode:** {episode['title']}", ""]
+    for entry in reversed(kept):
+        out += [f"## {entry['question']}", "", links.linked(entry["answer"], url), ""]
+        out += [f"- **{m['speaker']}** [{links.clock(m['time'])}]({url}&t={int(m['time'])}s) “{m['quote']}”"
+                for m in entry["moments"]]
+        out += [*([""] if entry["moments"] else []), f"_Kept {entry['kept'][:10]} · from “{entry['chat_name']}”_", ""]
+    return "\n".join(out)
+
+
+def _url(episode: dict) -> str:
+    return episode.get("url") or f"https://www.youtube.com/watch?v={episode['id']}"
 
 
 class _Open:
@@ -147,6 +152,57 @@ class Chats:
             helper = state.helper if state and state.draft else None
         if helper:
             helper.stop(force)
+
+    # ── Kept answers ──
+
+    def kept(self, id: str) -> list[dict]:
+        """This Episode's Kept answers, newest first. They need nothing from their Chat's file."""
+        folder, _ = self._episode(id)
+        return list(reversed(self._kept(folder)))
+
+    def keep(self, id: str, chat_id: str, index: int) -> tuple[dict, bool]:
+        """Keep the answer at `index` in a Chat: a copy of it with its question and links. (entry, newly kept?)"""
+        with self._writing:
+            folder, episode = self._episode(id)
+            _, chat = self._find(folder, chat_id)
+            messages = chat["messages"]
+            if not 0 <= index < len(messages) or messages[index]["role"] != "ai" or not messages[index]["text"]:
+                raise NotAnswer()
+            kept = self._kept(folder)
+            found = next((k for k in kept if k["chat"] == chat_id and k["message"] == index), None)
+            if found:
+                return found, False
+            answer = messages[index]
+            question = next((m["text"] for m in reversed(messages[:index]) if m["role"] == "user"), "")
+            entry = {"id": secrets.token_hex(6), "question": question, "answer": answer["text"],
+                     "links": answer.get("links", []), "moments": answer.get("moments", []),
+                     "chat": chat_id, "chat_name": chat["name"], "message": index, "kept": _now()}
+            self._save_kept(folder, [*kept, entry], episode)
+        return entry, True
+
+    def let_go(self, id: str, kept_id: str) -> None:
+        """Un-keep one Kept answer."""
+        with self._writing:
+            folder, episode = self._episode(id)
+            kept = self._kept(folder)
+            if all(k["id"] != kept_id for k in kept):
+                raise NotFound()
+            self._save_kept(folder, [k for k in kept if k["id"] != kept_id], episode)
+
+    @staticmethod
+    def _kept(folder: Path) -> list[dict]:
+        try:
+            kept = json.loads((folder / "kept.json").read_text())["kept"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+        return kept if isinstance(kept, list) else []
+
+    def _save_kept(self, folder: Path, kept: list[dict], episode: dict) -> None:
+        temp = folder / ".kept.json.tmp"
+        temp.write_text(json.dumps({"kept": kept}, indent=2, ensure_ascii=False))
+        temp.replace(folder / "kept.json")
+        (folder / "kept.md").write_text(kept_markdown(kept, episode))
+        self._events.publish("kept", {"episode": episode["id"], "kept": list(reversed(kept))})
 
     def signed_in(self) -> bool | None:
         """Is the user's `claude` signed in? None: no `claude`, or it wouldn't say."""
@@ -248,7 +304,7 @@ class Chats:
                 show("Opening Claude…")
                 state.helper = self._start_helper(id, chat_id, resume)
             show("Reading the Transcript…")
-            return state.helper.ask(text, lambda said: show("Writing…", said))
+            return state.helper.ask(text, lambda said: show("Writing…", links.draft(said)))
 
         try:
             try:
@@ -263,6 +319,10 @@ class Chats:
             state.helper = None
             return _broke("Claude stopped before it answered.", "Ask again.", str(failed))
         message = {"role": "ai", "text": reply.text, "at": _now()}
+        if reply.text:
+            folder, _ = self._episode(id)
+            transcript = json.loads((folder / "transcript.json").read_text())
+            message["text"], message["links"], message["moments"] = links.check(reply.text, transcript)
         if reply.stopped:
             message["stopped"] = True
         if reply.problem == "signed_out":

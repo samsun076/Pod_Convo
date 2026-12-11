@@ -88,11 +88,18 @@ export async function listProblems(): Promise<Problem[]> {
   return response?.ok ? (await response.json()).problems : []
 }
 
+/** A checked link back to the moment: the Transcript line's start, its Speaker and a short quote from it. */
+export type TimeLink = { time: number; speaker: string; quote: string }
+
 /** One message in a Chat. An answer may be cut short by Stop, or have broken. */
 export type ChatMessage = {
   role: 'user' | 'ai'
   text: string
   at: string
+  /** An answer's [hh:mm:ss] times, checked (one per line it points at). */
+  links?: TimeLink[]
+  /** The 2–4 moment cards under an answer. */
+  moments?: TimeLink[]
   stopped?: boolean
   /** `kind`: "signed_out" (Claude isn't signed in) or "usage_limit" */
   error?: EpisodeError & { kind?: string }
@@ -151,4 +158,42 @@ export async function claudeSignedIn(): Promise<boolean | null> {
 /** Open macOS Terminal running the real `claude auth login`. */
 export async function signInToClaude(): Promise<void> {
   await fetch('/api/claude/sign-in', { method: 'POST' }).catch(() => null)
+}
+
+/** A Kept answer (see docs/api.md, Kept answers): a copy, so it needs nothing from its Chat. */
+export type KeptAnswer = {
+  id: string
+  question: string
+  answer: string
+  links: TimeLink[]
+  moments: TimeLink[]
+  /** The Chat it came from (its id and name), and the answer's place in it. */
+  chat: string
+  chat_name: string
+  message: number
+  kept: string
+}
+
+const keptUrl = (id: string) => `/api/episodes/${encodeURIComponent(id)}/kept`
+
+/** This Episode's Kept answers, newest first. */
+export async function listKept(id: string): Promise<KeptAnswer[]> {
+  const response = await fetch(keptUrl(id)).catch(() => null)
+  return response?.ok ? (await response.json()).kept : []
+}
+
+/** Keep the answer at `message` in a Chat. Null if it wasn't kept. */
+export async function keepAnswer(id: string, chat: string, message: number): Promise<KeptAnswer | null> {
+  const response = await fetch(keptUrl(id), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat, message }),
+  }).catch(() => null)
+  return response?.ok ? (await response.json()).kept : null
+}
+
+/** Let a Kept answer go. */
+export async function letGoKept(id: string, kept: string): Promise<boolean> {
+  const response = await fetch(`${keptUrl(id)}/${encodeURIComponent(kept)}`, { method: 'DELETE' }).catch(() => null)
+  return !!response?.ok
 }

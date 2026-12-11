@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from '../App'
-import type { Chat, Episode } from '../lib/api'
+import type { Chat, Episode, KeptAnswer } from '../lib/api'
 import { FakePlayer, FakeSource, FakeYT } from '../test-fakes'
 
 /** Stands in for the server (the network edge). */
@@ -22,8 +22,12 @@ const episode: Episode = {
 const transcript = {
   done: true,
   speakers: [{ id: 'S1', name: 'Paul', role: null, confirmed: false }],
-  lines: [{ speaker: 'S1', start: 0, end: 40, text: 'Nobody has to break a rule.' }],
+  lines: [
+    { speaker: 'S1', start: 0, end: 40, text: 'Welcome back.' },
+    { speaker: 'S1', start: 1120.4, end: 1130, text: 'Nobody has to break a rule for that to happen.' },
+  ],
 }
+const nobody = { time: 1120.4, speaker: 'Paul', quote: 'Nobody has to break a rule.' }
 const saved: Chat = {
   id: 'c1',
   name: 'Who is the guest?',
@@ -31,28 +35,59 @@ const saved: Chat = {
   started: '2026-12-11T10:00:00-05:00',
   messages: [
     { role: 'user', text: 'Who is the guest?', at: '' },
-    { role: 'ai', text: 'Paul Christiano [00:18:40].\n\nHe worries about a slow handover [01:02:03–01:04:00].', at: '' },
+    {
+      role: 'ai',
+      text: 'Paul Christiano [00:18:40].\n\nHe worries about a slow handover [01:02:03–01:04:00].',
+      at: '',
+      links: [nobody],
+      moments: [nobody, { time: 3723, speaker: 'Dwarkesh', quote: 'So what happens next?' }],
+    },
   ],
   answering: false,
   draft: null,
   queued: [],
 }
 let chats: Chat[]
+let kept: KeptAnswer[]
 let posted: { url: string; body: unknown }[]
+let deleted: string[]
 let signedIn: boolean
 
 beforeEach(() => {
   chats = []
+  kept = []
   posted = []
+  deleted = []
   signedIn = true
   FakePlayer.made = []
   vi.stubGlobal('YT', FakeYT)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (init?.method === 'DELETE') {
+      deleted.push(url)
+      kept = kept.filter((k) => !url.endsWith(`/${k.id}`))
+      return reply({})
+    }
     if (init?.method === 'POST') {
       const body = JSON.parse(String(init.body ?? '{}'))
       posted.push({ url, body })
+      if (url === `/api/episodes/${episode.id}/kept`) {
+        const answer = saved.messages[body.message]
+        const entry: KeptAnswer = {
+          id: 'k1',
+          question: 'Who is the guest?',
+          answer: answer.text,
+          links: answer.links ?? [],
+          moments: answer.moments ?? [],
+          chat: body.chat,
+          chat_name: 'Who is the guest?',
+          message: body.message,
+          kept: '2026-12-04T10:00:00-05:00',
+        }
+        kept = [entry]
+        return reply({ kept: entry }, 201)
+      }
       if (url === `/api/episodes/${episode.id}/chats`) {
         const chat: Chat = {
           ...saved,
@@ -70,6 +105,7 @@ beforeEach(() => {
     if (url === `/api/episodes/${episode.id}`) return reply({ episode, youtube: null })
     if (url === `/api/episodes/${episode.id}/transcript`) return reply(transcript)
     if (url === `/api/episodes/${episode.id}/chats`) return reply({ chats })
+    if (url === `/api/episodes/${episode.id}/kept`) return reply({ kept })
     return new Response('{}', { status: 404 })
   })
   location.hash = `#/episode/${episode.id}`
@@ -90,7 +126,7 @@ test('a saved Chat shows again: the question in a bubble, the answer with ▶ ti
   expect(chat).toHaveTextContent('He worries about a slow handover')
   fireEvent.click(screen.getByRole('button', { name: 'Play from 18:40' }))
   fireEvent.click(screen.getByRole('button', { name: 'Play from 1:02:03' })) // a range plays from its start
-  expect(FakePlayer.made.at(-1)!.seeks).toEqual([1120, 3723])
+  expect(FakePlayer.made.at(-1)!.seeks).toEqual([1120.4, 3723]) // the cited line's start
 })
 
 test('asking: the question is sent, the answer streams in under a quiet status line, then it is saved', async () => {
@@ -130,11 +166,11 @@ test('asking: the question is sent, the answer streams in under a quiet status l
 })
 
 test('a follow-up asked while Claude is answering shows as waiting its turn, after the answer being written', async () => {
-  chats = [{ ...saved, answering: true, draft: { status: 'Writing…', text: 'Paul' }, queued: ['And then?'] }]
+  chats = [{ ...saved, answering: true, draft: { status: 'Writing…', text: 'Paul, who' }, queued: ['And then?'] }]
   render(<App />)
 
   const waiting = await screen.findByText('And then?', { selector: '[data-role=user]' })
-  expect(screen.getByText('Paul').compareDocumentPosition(waiting)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByText('Paul, who').compareDocumentPosition(waiting)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(screen.getByText('Waiting its turn')).toBeInTheDocument()
 })
 
@@ -215,4 +251,69 @@ test('Stop uses the CLI\'s interrupt; if Claude is still going a few seconds lat
   await act(async () => vi.advanceTimersByTimeAsync(3000))
   fireEvent.click(screen.getByRole('button', { name: 'Force stop' }))
   expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/stop`, body: { force: true } })
+})
+
+test('a ▶ chip shows the Speaker and the quote on hover; a click plays there and scrolls the open Transcript', async () => {
+  chats = [saved]
+  const scrolled: string[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.textContent ?? '')
+  }
+  render(<App />)
+  fireEvent.click(await screen.findByRole('tab', { name: 'Transcript' }))
+
+  const chip = within(await screen.findByRole('region', { name: 'Chat' })).getByRole('button', { name: 'Play from 18:40' })
+  fireEvent.mouseEnter(chip)
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Paul“Nobody has to break a rule.”')
+  fireEvent.click(chip)
+
+  expect(FakePlayer.made.at(-1)!.seeks).toEqual([1120.4])
+  expect(screen.getByRole('tab', { name: 'Transcript' })).toHaveAttribute('aria-selected', 'true') // never switches
+  expect(scrolled.at(-1)).toContain('Nobody has to break a rule for that to happen.')
+})
+
+test('under an answer: moment cards (Speaker, time, short quote) that play the moment', async () => {
+  chats = [saved]
+  render(<App />)
+
+  const cards = within(await screen.findByRole('list', { name: 'Moments' })).getAllByRole('button')
+  expect(cards).toHaveLength(2)
+  expect(cards[0]).toHaveTextContent('Paul18:40“Nobody has to break a rule.”')
+  fireEvent.click(cards[1])
+  expect(FakePlayer.made.at(-1)!.seeks).toEqual([3723])
+})
+
+test('Keep keeps an answer: it shows as Kept, in the Kept tab with its count, and in the top bar; Keep again lets it go', async () => {
+  chats = [saved]
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Keep' }))
+  expect(posted).toContainEqual({ url: `/api/episodes/${episode.id}/kept`, body: { chat: 'c1', message: 1 } })
+  expect(await screen.findByRole('button', { name: 'Kept', pressed: true })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: 'Kept 1' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kept 1' })) // the top bar
+  const pane = screen.getByRole('tabpanel', { name: 'Kept' })
+  expect(pane).toHaveTextContent('Who is the guest?')
+  expect(pane).toHaveTextContent('He worries about a slow handover')
+  expect(pane).toHaveTextContent('from “Who is the guest?”')
+  expect(within(pane).getByRole('button', { name: 'Play from 18:40' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Kept', pressed: true }))
+  expect(deleted).toEqual([`/api/episodes/${episode.id}/kept/k1`])
+  expect(await screen.findByRole('tab', { name: 'Kept' })).toBeInTheDocument()
+})
+
+test('Copy copies the answer; Retry asks its question again', async () => {
+  chats = [saved]
+  const copied: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => void copied.push(text) } })
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy' }))
+  expect(copied).toEqual([saved.messages[1].text])
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await act(async () => {})
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/messages`, body: { text: 'Who is the guest?' } })
 })
