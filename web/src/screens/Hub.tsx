@@ -51,7 +51,7 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
           </div>
           {episode.status === 'failed' && episode.error && <ErrorBox episode={episode} onChange={setEpisode} />}
           <Steps episode={episode} />
-          {episode.can_cancel && episode.status !== 'failed' && (
+          {episode.can_cancel && (
             <div className="flex items-center gap-note-gap">
               <Button
                 size="sm"

@@ -103,7 +103,7 @@ App-wide problems, to show as a banner on every page until they go away.
 { "problems": [ { "id": "ytdlp_update", "message": "Pod_Convo couldn't update its YouTube downloader.", "advice": "Downloads may fail until it can. It tries again by itself.", "details": "<raw text>" } ] }
 ```
 
-Today the only one is a failed yt-dlp update. yt-dlp updates silently at start (at most once a day) and after every failed download; a later good update clears the problem.
+Today the only one is a failed yt-dlp update. yt-dlp updates silently at start (at most once a day, or always if the last update failed) and after every failed download. A failed update is saved in `settings.json`, so the problem stays across restarts until a good update clears it.
 
 ### `GET /api/episodes/{id}/thumbnail.jpg`
 The Episode's saved thumbnail (`image/jpeg`), or `404`.

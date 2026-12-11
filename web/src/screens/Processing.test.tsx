@@ -130,3 +130,23 @@ test('a failed yt-dlp update shows as a banner until it is fixed', async () => {
   emit('problems', { problems: [] })
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+test('a failed Episode can still be cancelled from its Hub', async () => {
+  library = [failed]
+  location.hash = '#/episode/1bR0gtecoHU'
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  await act(async () => {})
+  expect(posted).toEqual(['/api/episodes/1bR0gtecoHU/cancel'])
+})
+
+test('one toast fires when an Episode breaks, on any page', async () => {
+  render(<App />)
+  await screen.findByRole('article')
+  emit('episode', failed)
+  const toast = screen.getByRole('status')
+  expect(toast).toHaveTextContent("Didn't finish: YouTube blocked the download.")
+
+  fireEvent.click(within(toast).getByRole('button', { name: 'Open it' }))
+  expect(location.hash).toBe('#/episode/1bR0gtecoHU')
+})

@@ -1,4 +1,7 @@
-"""Keeps the app's own yt-dlp up to date, silently. Only a failed update is shown (as a problem)."""
+"""Keeps the app's own yt-dlp up to date, silently. Only a failed update is shown (as a problem).
+
+A failed update is saved in settings.json, so its banner stays across restarts until a good update.
+"""
 
 import threading
 from datetime import UTC, datetime, timedelta
@@ -22,32 +25,43 @@ class Updates:
         self._settings_dir = settings_dir
         self._events = events
         self._lock = threading.Lock()
-        self._problems: list[dict] = []
+        failed = settings.read(settings_dir).get("ytdlp_update_failed")
+        self._problems: list[dict] = [_failed(failed)] if isinstance(failed, str) else []
 
     def problems(self) -> list[dict]:
         """App-wide problems to show as a banner on every page."""
         return list(self._problems)
 
     def daily(self) -> None:
-        """Update yt-dlp unless that was done in the last day (at start)."""
+        """Update yt-dlp unless that was done in the last day (at start). After a failed update, always try."""
+        if not self._problems and self._updated_today():
+            return
+        self.now()
+
+    def _updated_today(self) -> bool:
         last = settings.read(self._settings_dir).get("ytdlp_updated")
         try:
-            if last and datetime.now(UTC) - datetime.fromisoformat(last) < DAILY:
-                return
-        except ValueError:
-            pass
-        self.now()
+            return bool(last) and datetime.now(UTC) - datetime.fromisoformat(last) < DAILY
+        except (TypeError, ValueError):
+            return False
 
     def now(self) -> bool:
         """Update yt-dlp now (also after every failed download). True if it worked."""
         with self._lock:
             done = self._youtube.update()
             if done.returncode == 0:
-                settings.save(self._settings_dir, ytdlp_updated=datetime.now(UTC).isoformat(timespec="seconds"))
+                now = datetime.now(UTC).isoformat(timespec="seconds")
+                settings.save(self._settings_dir, ytdlp_updated=now, ytdlp_update_failed=None)
                 problems = []
             else:
-                problems = [FAILED | {"details": (done.stderr or done.stdout or "").strip()[-4000:]}]
+                details = (done.stderr or done.stdout or "").strip()[-4000:]
+                settings.save(self._settings_dir, ytdlp_update_failed=details)
+                problems = [_failed(details)]
             if problems != self._problems:
                 self._problems = problems
                 self._events.publish("problems", {"problems": problems})
             return done.returncode == 0
+
+
+def _failed(details: str) -> dict:
+    return FAILED | {"details": details}

@@ -1,7 +1,8 @@
 """Get the audio: the first step of the line, with the app's own (fake) yt-dlp."""
 
+import httpx
 import pytest
-from conftest import video
+from conftest import TOKEN, video
 from test_line import add, episode_json, status, wait_for
 
 BOT = "ERROR: [youtube] 1bR0gtecoHU: Sign in to confirm you're not a bot. Use --cookies-from-browser"
@@ -111,3 +112,28 @@ def test_only_a_failed_update_is_shown(opened, ytdlp):
     [problem] = client.get("/api/problems").json()["problems"]
     assert problem["message"] == "Pod_Convo couldn't update its YouTube downloader."
     assert "Failed to fetch" in problem["details"]
+
+
+def test_a_failed_update_stays_shown_after_a_restart_until_a_good_update(start_server, ytdlp):
+    def problems(base):
+        with httpx.Client(base_url=base) as client:
+            client.get(f"/open?token={TOKEN}")
+            return client.get("/api/problems").json()["problems"]
+
+    _, base = start_server()
+    wait_for(lambda: ytdlp.updates == 1)  # a good update at start
+    ytdlp.update_error = "error: Failed to fetch"
+    ytdlp.downloads["1bR0gtecoHU"] = [BOT, None]
+    with httpx.Client(base_url=base) as client:
+        client.get(f"/open?token={TOKEN}")
+        add(client, "1bR0gtecoHU")
+    wait_for(lambda: problems(base) != [])
+    start_server.stop()
+
+    _, base = start_server()
+    assert [p["id"] for p in problems(base)] == ["ytdlp_update"]
+    start_server.stop()
+
+    ytdlp.update_error = None
+    _, base = start_server()
+    wait_for(lambda: problems(base) == [])  # tried again at start, even within the day

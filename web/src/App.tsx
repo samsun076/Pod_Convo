@@ -1,3 +1,4 @@
+import { FailedToast } from './components/FailedToast'
 import { ProblemBanner } from './components/ProblemBanner'
 import { useRoute } from './lib/route'
 import { Home } from './screens/Home'
@@ -9,6 +10,7 @@ export function App() {
     <>
       <ProblemBanner />
       {route.screen === 'hub' ? <Hub key={route.id} id={route.id} already={route.already} /> : <Home />}
+      <FailedToast />
     </>
   )
 }
