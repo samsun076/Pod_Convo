@@ -5,6 +5,8 @@ import json
 import os
 import re
 import shutil
+import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,6 +14,17 @@ UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 MAX_NAME = 120  # characters of title in a folder name; keeps whole paths well under macOS limits
 NOT_ENGLISH = "Made for English. This Transcript may be rough."
 CARD_KEYS = {"id", "title", "show", "duration", "status"}  # what an episode.json needs to show a card
+_writing = threading.RLock()
+
+
+@contextmanager
+def writing():
+    """The Episode write lock. Every write into an Episode folder made outside the line (Speaker names, Not an ad,
+    Older versions, Chats, Recaps, Kept answers) and every line step's write takes it, and finds the Episode's folder
+    only once inside. A Storage move holds it the whole time, so no write lands in an old copy that is then deleted.
+    While holding it, take no other lock of the app's (only names' and summary's own)."""
+    with _writing:
+        yield
 
 
 def safe_name(text: str, limit: int = MAX_NAME) -> str:

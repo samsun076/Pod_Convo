@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from pod_convo import claude, names, summary
+from pod_convo.library import writing
 from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed, WaitForAI, WaitForModels
 from pod_convo.speakers import HelperDownloadFailed
 from pod_convo.speech import Engine, EngineFailed, EngineStopped
@@ -195,10 +196,11 @@ def _audio(job: Job, get_audio: GetAudio) -> Path:
 
 def _write(path: Path, text: str) -> None:
     """Write a whole file via a temp file, so nobody ever reads half of it."""
-    path.parent.mkdir(exist_ok=True)
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(text)
-    temp.replace(path)
+    with writing():
+        path.parent.mkdir(exist_ok=True)
+        temp = path.with_name(f".{path.name}.tmp")
+        temp.write_text(text)
+        temp.replace(path)
 
 
 AI_CHECK_SECONDS = 60  # while an Episode waits for sign-in, ask the AI at most this often
@@ -296,7 +298,9 @@ class GuessNames(Step):
             return names.renamed(now, {id: g["name"] for id, g in guess.items()},
                                  {id: g["role"] for id, g in guess.items()})
 
-        if names.change(job.folder, job.episode, apply):
+        with writing():
+            changed = names.change(job.folder, job.episode, apply)
+        if changed:
             job.episode.setdefault("models", {})["speaker_names"] = reply.ai
             self._changed(job.episode["id"])
 
@@ -364,8 +368,9 @@ class WriteSummary(Step):
                 message = DIDNT_COME_OUT
                 continue
             made = {"written": datetime.now(UTC).isoformat(timespec="microseconds"), "ai": reply.ai} | made
-            now = json.loads((job.folder / "transcript.json").read_text())  # names may have changed meanwhile
-            summary.replace(job.folder, made, now, job.episode)  # a Rewrite: the old one is kept as an older version
+            with writing():  # names may have changed meanwhile, but not while it is written
+                now = json.loads((job.folder / "transcript.json").read_text())
+                summary.replace(job.folder, made, now, job.episode)  # a Rewrite: the old one is kept as an older one
             job.episode.setdefault("models", {})["summary"] = reply.ai
             job.episode.setdefault("timings", {})["summary"] = round(time.monotonic() - started, 1)
             return

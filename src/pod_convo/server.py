@@ -7,7 +7,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Any, Literal
@@ -27,7 +27,7 @@ from pod_convo.chats import AI_NAMES, FRESH_AT, IDLE_SECONDS, Chats, Locked, Not
 from pod_convo.disk import Disk
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
-from pod_convo.library import Library, card, youtube_info
+from pod_convo.library import Library, card, writing, youtube_info
 from pod_convo.search import Search
 from pod_convo.line import Line, Mac, Step, waits_for_models
 from pod_convo.mac import Mac as RealMac
@@ -270,13 +270,24 @@ def create_app(
 
     def names_changed(id: str) -> None:
         """Speaker names changed (guessed, renamed or merged): tell the web app, rewrite what shows them."""
-        found = library().find(id)
-        if found:
+        with writing():
+            found = library().find(id)
+            if not found:
+                return
             folder, episode = found
             transcript = json.loads((folder / "transcript.json").read_text())
             summary.names_changed(folder, transcript, episode)
-            events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
-            chats.names_changed(id)
+        events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
+        chats.names_changed(id)
+
+    @contextmanager
+    def changing(id: str):
+        """Hold the Episode write lock (see library.writing) and give the Episode as it is now: (folder, episode)."""
+        with writing():
+            found = library().find(id)
+            if not found:
+                raise HTTPException(404, "No such Episode")
+            yield found
 
     ai = AI(engines, lambda: ais()[1], model)
 
@@ -468,43 +479,31 @@ def create_app(
     @app.post("/api/episodes/{id}/summary/switch")
     def switch_summary(id: str, given: SummaryVersion) -> dict:
         """Older versions: the one picked becomes the current Summary."""
-        found = library().find(id)
-        if not found:
-            raise HTTPException(404, "No such Episode")
-        folder, episode = found
-        if episode.get("step") == WriteSummary.id and episode.get("status") in ("in_line", "working", "waiting"):
-            raise HTTPException(409, "The Summary is being written")  # a failed or waiting Rewrite doesn't block it
-        transcript = json.loads((folder / "transcript.json").read_text())
-        picked = summary.switch(folder, given.version, transcript, episode)
-        if not picked:
-            raise HTTPException(404, "No such version")
-        return {"summary": summary.shown(picked, transcript), "older": summary.older(folder)}
+        with changing(id) as (folder, episode):
+            if episode.get("step") == WriteSummary.id and episode.get("status") in ("in_line", "working", "waiting"):
+                raise HTTPException(409, "The Summary is being written")  # a failed or waiting Rewrite doesn't block it
+            transcript = json.loads((folder / "transcript.json").read_text())
+            picked = summary.switch(folder, given.version, transcript, episode)
+            if not picked:
+                raise HTTPException(404, "No such version")
+            return {"summary": summary.shown(picked, transcript), "older": summary.older(folder)}
 
     @app.post("/api/episodes/{id}/ad-breaks/not-an-ad")
     def not_an_ad(id: str, given: AdBreak) -> dict:
         """Not an ad: the Ad break turns back into normal talk. Kept in transcript.json, so it sticks across Rewrites."""
-        found = library().find(id)
-        if not found:
-            raise HTTPException(404, "No such Episode")
-        folder, episode = found
-        made = summary.load(folder)
-        transcript = json.loads((folder / "transcript.json").read_text())
-        ads = summary.ad_breaks(made, transcript) if made else []
-        ad = next((ad for ad in ads if abs(ad["start"] - given.start) < 0.5), None)
-        if not ad:
-            raise HTTPException(404, "No such Ad break")
-        transcript = names.change(folder, episode, lambda now: now | {"not_ads": [*summary.not_ads(now), ad]})
-        return {"summary": summary.shown(made, transcript), "older": summary.older(folder)}
+        with changing(id) as (folder, episode):
+            made = summary.load(folder)
+            transcript = json.loads((folder / "transcript.json").read_text())
+            ads = summary.ad_breaks(made, transcript) if made else []
+            ad = next((ad for ad in ads if abs(ad["start"] - given.start) < 0.5), None)
+            if not ad:
+                raise HTTPException(404, "No such Ad break")
+            transcript = names.change(folder, episode, lambda now: now | {"not_ads": [*summary.not_ads(now), ad]})
+            return {"summary": summary.shown(made, transcript), "older": summary.older(folder)}
 
     @app.post("/api/episodes/{id}/speakers")
     def name_speakers(id: str, given: SpeakerNames) -> dict:
         """Looks right (no names) or a saved Edit: names change, the same name merges, and every name is confirmed."""
-        found = library().find(id)
-        if not found:
-            raise HTTPException(404, "No such Episode")
-        folder, episode = found
-        if not episode.get("transcript_done"):
-            raise HTTPException(409, "Speakers can be named once the Transcript is done.")
         unknown = []
 
         def rename(transcript: dict) -> dict:
@@ -519,7 +518,10 @@ def create_app(
                            if s["id"] in given.names or (s["id"] in given.seen and s["name"] == given.seen[s["id"]])}
             return names.renamed(transcript, given.names, confirm=confirm)
 
-        changed = names.change(folder, episode, rename)
+        with changing(id) as (folder, episode):
+            if not episode.get("transcript_done"):
+                raise HTTPException(409, "Speakers can be named once the Transcript is done.")
+            changed = names.change(folder, episode, rename)
         if unknown:
             raise HTTPException(422, "No such Speaker")
         names_changed(id)
@@ -614,8 +616,8 @@ def create_app(
             raise HTTPException(422, "That's a file, not a folder.")
         old = library()
         originals: list[Path] = []
-        # Nothing starts, no Episode is added and no Chat or Kept answer is written while the Episodes move.
-        with adding, line.held() as still, chats.held():
+        # Nothing starts, no Episode is added and nothing is written into an Episode folder while the Episodes move.
+        with adding, line.held() as still, writing():
             if not still or any(episode["status"] in working for _, episode in old.episodes()):
                 raise HTTPException(409, "An Episode is being processed. Move the folder once it's done.")
             if to.resolve() != old.root.resolve():
