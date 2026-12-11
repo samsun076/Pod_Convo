@@ -30,7 +30,8 @@ FORMAT = """Reply with JSON only, no other words, in exactly this shape:
   Each Transcript line starts with its time and Speaker id. A time that is not a line's time is wrong.
 - "topics" start at a line's time, in order; the first one at the first line.
 - "guests": "speaker" is the guest's Speaker id, or null if they don't speak. [] if there is no guest.
-- "mentioned": "url" only if that exact URL is written in the YouTube description, else null. Never make one up.
+- "mentioned": "kind" is one or two short words ("His work", "Book", "Person", "Paper", "Site", "Company").
+  "url" only if that exact URL is written in the YouTube description, else null. Never make one up.
   "at": where it is said, or null. "own_work": true for the guest's own work.
 - "quotes": copied word for word from one Transcript line. Never change, shorten inside or join words.
 """

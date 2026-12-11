@@ -115,7 +115,7 @@ function Mentioned({ items, player }: { items: Summary['mentioned']; player: Pla
       <ul className="flex flex-col gap-mention-gap">
         {shown.map((item, i) => (
           <li key={i} className="flex items-center gap-kp-gap rounded-lg bg-card2 px-mention-x py-mention-y">
-            <span className="w-mention-kind shrink-0 text-kind text-muted-foreground uppercase">{item.kind}</span>
+            <span className="w-mention-kind shrink-0 text-kind wrap-anywhere text-muted-foreground uppercase">{item.kind}</span>
             <div className="min-w-0 flex-1">
               {item.url ? (
                 <a href={item.url} target="_blank" rel="noreferrer" className="text-mention font-semibold hover:text-primary">
