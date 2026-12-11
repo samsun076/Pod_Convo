@@ -25,7 +25,7 @@ class GetAudio(Step):
     def __init__(self, youtube: YouTube, updates: Updates, online: Callable[[], bool]) -> None:
         self._youtube = youtube
         self._updates = updates
-        self._online = online
+        self._online = self.online = online
 
     def run(self, job: Job) -> None:
         if not self._online():
@@ -65,12 +65,13 @@ class MakeTranscript(Step):
 
     id = "transcript"
 
-    def __init__(self, engines: Callable[[], tuple[Engine, Engine]]) -> None:
+    def __init__(self, engines: Callable[[], tuple[Engine, Engine]], get_audio: GetAudio) -> None:
         self._engines = engines
+        self._get_audio = get_audio
 
     def run(self, job: Job) -> None:
         main, fallback = self._engines()
-        audio = job.folder / job.episode["audio"]
+        audio = _audio(job, self._get_audio)
         so_far = job.folder / SO_FAR
         started = time.monotonic()
         try:
@@ -129,13 +130,13 @@ class FindSpeakers(Step):
 
     id = "speakers"
 
-    def __init__(self, labellers: Callable[[], tuple[Labeller, Labeller]], online: Callable[[], bool]) -> None:
+    def __init__(self, labellers: Callable[[], tuple[Labeller, Labeller]], get_audio: GetAudio) -> None:
         self._labellers = labellers
-        self._online = online
+        self._get_audio = get_audio
 
     def run(self, job: Job) -> None:
         main, fallback = self._labellers()
-        audio = job.folder / job.episode["audio"]
+        audio = _audio(job, self._get_audio)
         started = time.monotonic()
         try:
             labels = self._label(main, audio, job)
@@ -153,8 +154,12 @@ class FindSpeakers(Step):
         job.episode.setdefault("models", {})["speaker_labels"] = labels["model"]
         job.episode.setdefault("timings", {})["speakers"] = round(time.monotonic() - started, 1)
         job.episode["transcript_done"] = True
-        audio.unlink(missing_ok=True)  # downloaded again (<1 min) if a re-run ever needs it
-        del job.episode["audio"]
+
+    def after_done(self, job: Job) -> None:
+        """The Transcript is saved as done: the audio goes. Downloaded again (<1 min) if a re-run ever needs it."""
+        name = job.episode.pop("audio", None)
+        if name:
+            (job.folder / name).unlink(missing_ok=True)
 
     def _label(self, labeller: Labeller, audio: Path, job: Job) -> dict:
         try:
@@ -162,9 +167,18 @@ class FindSpeakers(Step):
         except EngineStopped:
             raise Cancelled() from None
         except HelperDownloadFailed as failed:
-            if not self._online():
+            if not self._get_audio.online():
                 raise Offline() from None
             raise StepFailed(COULDNT_GET_HELPER, CHECK_INTERNET, str(failed)) from None
+
+
+def _audio(job: Job, get_audio: GetAudio) -> Path:
+    """The Episode's audio file. If it's gone (deleted after a Transcript was done, or by hand), it is downloaded
+    again first (spec §6.1)."""
+    name = job.episode.get("audio")
+    if not name or not (job.folder / name).is_file():
+        get_audio.run(job)
+    return job.folder / job.episode["audio"]
 
 
 def _write(path: Path, text: str) -> None:

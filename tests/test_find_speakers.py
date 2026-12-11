@@ -2,9 +2,13 @@
 
 import json
 
+import httpx
 import pytest
+from conftest import TOKEN
 from test_line import add, episode_json, status, wait_for
 from test_make_transcript import episode_dir
+
+from pod_convo.server import COOKIE
 
 
 @pytest.fixture
@@ -71,3 +75,23 @@ def test_when_both_fail_the_card_turns_red_and_the_audio_is_kept_for_retry(opene
     assert card["error"]["message"] == "Pod_Convo couldn't find who is speaking."
     assert "Nemotron 3 crashed" in card["error"]["details"] and "out of memory" in card["error"]["details"]
     assert (episode_dir(episode_folder, "1bR0gtecoHU") / "audio.webm").exists()
+
+
+def test_if_the_audio_is_gone_when_the_step_resumes_it_is_downloaded_again(start_server, speakers, ytdlp,
+                                                                           episode_folder):
+    speakers.main.held = True
+    _, base = start_server()
+    with httpx.Client(base_url=base) as client:
+        client.cookies.set(COOKIE, TOKEN)
+        add(client, "1bR0gtecoHU")
+        wait_for(lambda: status(client, "1bR0gtecoHU")["step"] == "speakers")
+    start_server.stop()  # the app quit mid-step…
+    (episode_dir(episode_folder, "1bR0gtecoHU") / "audio.webm").unlink()  # …after the audio was already gone
+
+    speakers.main.held = False
+    start_server()
+
+    wait_for(lambda: episode_json(episode_folder, "1bR0gtecoHU")["status"] == "ready")
+    assert ytdlp.downloaded == ["1bR0gtecoHU", "1bR0gtecoHU"]
+    assert episode_json(episode_folder, "1bR0gtecoHU")["transcript_done"] is True
+    assert not (episode_dir(episode_folder, "1bR0gtecoHU") / "audio.webm").exists()

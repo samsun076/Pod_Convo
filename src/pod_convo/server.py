@@ -81,10 +81,11 @@ def create_app(
         return Library(settings.episode_folder(settings_dir))
 
     if steps is None:
+        get_audio = GetAudio(youtube, updates, mac.online)
         steps = [
-            GetAudio(youtube, updates, mac.online),
-            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir))),
-            FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), mac.online),
+            get_audio,
+            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
+            FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
         ]
     line = Line(library, steps, events, mac)
 

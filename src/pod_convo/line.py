@@ -57,6 +57,9 @@ class Step:
     def run(self, job: Job) -> None:
         raise NotImplementedError
 
+    def after_done(self, job: Job) -> None:
+        """Runs once the step is saved as done, so a quit or crash before that save loses nothing it needs."""
+
 
 class Mac(Protocol):
     def trash(self, path: Path) -> None: ...
@@ -207,6 +210,9 @@ class Line:
                                  error=failed.error)
                     return
             episode["steps_done"].append(step.id)
+            if not self._change(folder, episode, cancelled):
+                return
+            step.after_done(job)
             if not self._change(folder, episode, cancelled):
                 return
         self._change(folder, episode, cancelled, status="ready", step=None, progress=None, note=None)
