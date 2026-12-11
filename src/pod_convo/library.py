@@ -1,7 +1,10 @@
 """The library: Episode folders on disk. No index file; Episodes are found by scanning."""
 
+import errno
 import json
+import os
 import re
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -113,12 +116,58 @@ class Library:
         self.save(folder, episode)
         return episode
 
+    def move(self, to: Path) -> None:
+        """Move every Episode folder to the root `to`, keeping `<Show>/<Episode>`. All or nothing: if one can't go,
+        the ones already moved go back and only our own copies are removed. The originals are deleted only once
+        every Episode is safely in `to`. Raises OSError."""
+        folders = sorted({path.parent for path in self.root.glob("*/*/episode.json")})
+        targets = [to / folder.parent.name / folder.name for folder in folders]
+        taken = next((t for t in targets if t.exists()), None)
+        if taken:
+            raise FileExistsError(errno.EEXIST, "Already there", str(taken))
+        made = [d for d in [to, *{t.parent for t in targets}] if not d.exists()]
+        renamed: list[tuple[Path, Path]] = []
+        copied: list[tuple[Path, Path]] = []
+        try:
+            for folder, target in zip(folders, targets):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.rename(folder, target)  # same disk: instant
+                    renamed.append((folder, target))
+                except OSError as error:
+                    if error.errno != errno.EXDEV:
+                        raise
+                    copied.append((folder, target))  # another disk: copy now, delete the original at the end
+                    shutil.copytree(folder, target)
+        except OSError:
+            for folder, target in reversed(renamed):
+                os.rename(target, folder)
+            for _, target in copied:
+                shutil.rmtree(target, ignore_errors=True)
+            for folder in sorted(made, key=lambda d: len(d.parts), reverse=True):
+                _remove_if_empty(folder)
+            raise
+        for folder, _ in copied:
+            shutil.rmtree(folder)
+        for show in {folder.parent for folder in folders}:
+            _remove_if_empty(show)
+
     @staticmethod
     def save(folder: Path, episode: dict) -> None:
         """Write episode.json whole (via a temp file), so a scan never sees half of it."""
         temp = folder / ".episode.json.tmp"
         temp.write_text(json.dumps(episode, indent=2, ensure_ascii=False))
         temp.replace(folder / "episode.json")
+
+
+def _remove_if_empty(folder: Path) -> None:
+    """Remove a folder left empty (macOS's own .DS_Store doesn't count)."""
+    try:
+        if [path.name for path in folder.iterdir()] == [".DS_Store"]:
+            (folder / ".DS_Store").unlink()
+        folder.rmdir()
+    except OSError:
+        pass
 
 
 def _clock(seconds: float) -> str:

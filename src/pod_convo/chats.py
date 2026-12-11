@@ -203,8 +203,9 @@ class _Open:
 class Chats:
     def __init__(self, library: Callable[[], Library], events: EventBus, room: Path, trash: Callable[[Path], None],
                  cli: Callable[[], str | None] = claude.find, idle_seconds: float = IDLE_SECONDS,
-                 fresh_at: float = FRESH_AT) -> None:
+                 fresh_at: float = FRESH_AT, model: Callable[[], str | None] = lambda: None) -> None:
         self._library, self._events, self._room, self._cli = library, events, room, cli
+        self._model = model  # the Model picked in Settings (None: Recommended), read as each helper starts
         self._trash = trash
         self._idle, self._fresh_at = idle_seconds, fresh_at
         self._lock = threading.Lock()
@@ -324,7 +325,7 @@ class Chats:
                 m["role"] == "ai" and m.get("text") for m in chat["messages"]):
             return
         reply = claude.ask_once(cli, self._room, RECAP_INSTRUCTIONS, _for_recap(chat, episode), threading.Event(),
-                                RECAP_SECONDS)
+                                RECAP_SECONDS, model=self._model())
         if reply.error or reply.stopped or not reply.text.strip():
             return
         with self._writing:
@@ -624,7 +625,8 @@ class Chats:
         self._room.mkdir(parents=True, exist_ok=True)
         prompt.write_text(system_prompt(episode, transcript, summary.load(folder), chat.get("topic"), recaps, earlier,
                                         continued))
-        return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None)
+        return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None,
+                             model=self._model())
 
     # ── files ──
 

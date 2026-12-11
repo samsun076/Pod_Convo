@@ -78,3 +78,13 @@ def test_an_open_window_keeps_working_after_a_clean_restart(run, settings_dir, f
     with httpx.Client(cookies={COOKIE: token}) as window:  # the cookie the window already holds
         assert window.get(again.opening_url.split("/open")[0] + "/api/problems").status_code == 200
     assert "pip install" in fake_uv.read_text()  # the yt-dlp update went to the fake, not the network
+
+
+def test_quit_pod_convo_stops_the_server(run, settings_dir):
+    server = run()
+    with httpx.Client(follow_redirects=True) as client:
+        client.get(server.opening_url)
+        base = server.opening_url.split("/open")[0]
+        assert client.post(f"{base}/api/quit").status_code == 200
+    assert server.wait(15) == 0
+    assert not (settings_dir / "running.json").exists()

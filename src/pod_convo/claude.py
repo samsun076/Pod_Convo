@@ -115,8 +115,10 @@ class Reply:
 class Helper:
     """One running `claude -p` with stream-json in and out, for one Chat. Ask one question at a time."""
 
-    def __init__(self, cli: str, room: Path, prompt: Path, resume: str | None = None) -> None:
+    def __init__(self, cli: str, room: Path, prompt: Path, resume: str | None = None, model: str | None = None) -> None:
         args = _args(cli) + ["--append-system-prompt-file", str(prompt)]
+        if model:  # picked in Settings; none: claude's own default ("Recommended")
+            args += ["--model", model]
         if resume:
             args += ["--resume", resume]
         room.mkdir(parents=True, exist_ok=True)
@@ -272,7 +274,8 @@ def _fullness(result: dict) -> tuple[int | None, int | None]:
     return used or None, max(sizes, default=None)
 
 
-def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading.Event, seconds: float) -> Reply:
+def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading.Event, seconds: float,
+             model: str | None = None) -> Reply:
     """One question to a fresh helper (the same clean room as a Chat's), which is then closed. For one-shot AI jobs.
     It is killed if `stop` is set or it takes longer than `seconds` (the Reply is then `stopped`)."""
     room.mkdir(parents=True, exist_ok=True)
@@ -280,7 +283,7 @@ def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading
     prompt.write_text(instructions)
     done = threading.Event()
     try:
-        helper = Helper(cli, room, prompt)
+        helper = Helper(cli, room, prompt, model=model)
 
         def watch() -> None:
             deadline = time.monotonic() + seconds

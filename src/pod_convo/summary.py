@@ -63,6 +63,28 @@ def instructions(settings_dir: Path) -> str:
     return f"{prompt}\n\n{FORMAT}"
 
 
+def prompt(settings_dir: Path) -> dict:
+    """Settings › Summary prompt: the prompt as the user sees it, and whether it is their own edit."""
+    own = settings_dir / PROMPT_FILE
+    try:
+        return {"prompt": own.read_text(), "edited": True}
+    except OSError:
+        return {"prompt": DEFAULT_PROMPT.read_text().strip(), "edited": False}
+
+
+def save_prompt(settings_dir: Path, text: str) -> dict:
+    """The user's own prompt goes in summary-prompt.md. Empty, or the default again: the file goes (Reset)."""
+    own = settings_dir / PROMPT_FILE
+    if not text.strip() or text.strip() == DEFAULT_PROMPT.read_text().strip():
+        own.unlink(missing_ok=True)
+    else:
+        settings_dir.mkdir(parents=True, exist_ok=True)
+        temp = own.with_name(f".{PROMPT_FILE}.tmp")
+        temp.write_text(text)
+        temp.replace(own)
+    return prompt(settings_dir)
+
+
 def question(episode: dict, transcript: dict, hints: list[dict] = ()) -> str:
     """What the AI is asked: the YouTube info (chapters as hints), SponsorBlock's segments (`hints`, as hints), the
     stretches the user said are not ads, the Speakers, then the whole Transcript."""

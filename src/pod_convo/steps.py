@@ -201,8 +201,9 @@ class AI:
     in the same clean room as a Chat. No AI, signed out or a usage limit raise WaitForAI: the Episode waits and
     carries on by itself."""
 
-    def __init__(self, cli: Callable[[], str | None], room: Path) -> None:
-        self._cli, self._room = cli, room
+    def __init__(self, cli: Callable[[], str | None], room: Path,
+                 model: Callable[[], str | None] = lambda: None) -> None:
+        self._cli, self._room, self._model = cli, room, model
         self._checked: tuple[float, bool] | None = None  # (when, signed in?)
 
     def ask(self, instructions: str, text: str, job: Job, seconds: float) -> claude.Reply:
@@ -210,7 +211,8 @@ class AI:
         cli = self._cli()
         if not cli:
             raise WaitForAI("no_ai", "claude isn't installed")
-        reply = claude.ask_once(cli, self._room, instructions, text, job.cancelled, seconds)
+        reply = claude.ask_once(cli, self._room, instructions, text, job.cancelled, seconds,
+                                model=self._model())
         job.stop_if_cancelled()
         if reply.problem == "signed_out":
             self._checked = None

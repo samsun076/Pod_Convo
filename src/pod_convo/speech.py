@@ -88,6 +88,34 @@ def engines(settings_dir: Path) -> tuple[Engine, Engine]:
     return main, WorkerEngine(FALLBACK, models_dir)
 
 
+def _env(models_dir: Path) -> dict[str, str]:
+    """Hugging Face keeps everything (models, its caches) in the app's own folder, never the user's."""
+    return os.environ | {"HF_HOME": str(models_dir), "HF_HUB_DISABLE_TELEMETRY": "1",
+                         "HF_HUB_DISABLE_XET": "1", "TOKENIZERS_PARALLELISM": "false"}
+
+
+def download(settings_dir: Path, quality: str, progress: Callable[[float], None]) -> None:
+    """Download a quality's model now (resuming; quick if it is already here), reporting % of bytes.
+    Raises EngineFailed."""
+    model = MODELS[quality]
+    job = {"fetch_only": True, "repo": model.repo, "revision": model.revision}
+    process = subprocess.Popen(
+        [sys.executable, "-m", "pod_convo.speech_worker", json.dumps(job)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=_env(settings_dir / "models"),
+    )
+    errors: list[str] = []
+    threading.Thread(target=lambda: errors.extend(process.stderr), daemon=True).start()
+    for line in process.stdout:
+        try:
+            said = json.loads(line)
+        except ValueError:
+            continue
+        if "download" in said:
+            progress(said["download"])
+    if process.wait() != 0:
+        raise failed("".join(errors), process.returncode)
+
+
 class Broken:
     """The main engine, forced to fail by the debug switch."""
 
@@ -110,12 +138,9 @@ class WorkerEngine:
         out = audio.parent / ".speech-to-text.tmp.json"
         job = {"engine": self._spec.engine, "repo": self._spec.repo, "revision": self._spec.revision,
                "audio": str(audio), "out": str(out)}
-        # Hugging Face keeps everything (models, its caches) in the app's own folder, never the user's.
-        env = os.environ | {"HF_HOME": str(self._models_dir), "HF_HUB_DISABLE_TELEMETRY": "1",
-                            "HF_HUB_DISABLE_XET": "1", "TOKENIZERS_PARALLELISM": "false"}
         process = subprocess.Popen(
             [sys.executable, "-m", "pod_convo.speech_worker", json.dumps(job)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=_env(self._models_dir),
         )
         errors: list[str] = []
         threading.Thread(target=lambda: errors.extend(process.stderr), daemon=True).start()

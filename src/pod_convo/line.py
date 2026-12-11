@@ -7,6 +7,7 @@ resumes from its last finished step. Later steps plug in as more `Step`s.
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,6 +82,7 @@ class Mac(Protocol):
     def keep_awake(self): ...  # a context manager
     def online(self) -> bool: ...
     def run_in_terminal(self, command: str) -> None: ...
+    def show_in_finder(self, path: Path) -> None: ...
 
 
 def now() -> str:
@@ -121,6 +123,12 @@ class Line:
         self._wake.set()
         if self._thread:
             self._thread.join(timeout=10)
+
+    @contextmanager
+    def held(self):
+        """While inside, no Episode starts or changes. Gives True if none is being worked on right now."""
+        with self._lock:
+            yield self._current is None
 
     def wake(self) -> None:
         """Something changed (an Episode was added or retried): look at the line again."""

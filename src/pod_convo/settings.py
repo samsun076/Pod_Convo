@@ -31,3 +31,24 @@ def save(settings_dir: Path, **changes) -> None:
     temp = settings_dir / ".settings.json.tmp"
     temp.write_text(json.dumps(read(settings_dir) | changes, indent=2))
     temp.replace(settings_dir / "settings.json")
+
+
+LOOKS = ("system", "light", "dark")  # Settings › Look
+QUALITIES = ("fast", "best")  # Settings › Transcript
+# The four AIs (spec §8), in the order Settings shows them. Only "claude" is built so far.
+AIS = {"claude": "Claude (my login)", "codex": "Codex (my login)",
+       "claude_api": "Claude (API key)", "openai_api": "OpenAI (API key)"}
+RECOMMENDED = {"id": "recommended", "name": "Recommended"}  # the AI's own default: no model is passed
+# Model choices per AI, "Recommended" first. For Claude the ids are what `claude --model` takes.
+MODELS = {"claude": [RECOMMENDED, {"id": "opus", "name": "Opus"}, {"id": "sonnet", "name": "Sonnet"},
+                     {"id": "haiku", "name": "Haiku"}]}
+
+
+def models(ai: str) -> list[dict]:
+    return MODELS.get(ai, [RECOMMENDED])
+
+
+def model(settings_dir: Path, ai: str) -> str:
+    """The model picked for an AI ("recommended" unless the user picked another one it has)."""
+    picked = (read(settings_dir).get("models") or {}).get(ai)
+    return picked if any(m["id"] == picked for m in models(ai)) else RECOMMENDED["id"]
