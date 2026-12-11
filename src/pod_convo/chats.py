@@ -9,13 +9,12 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 from pod_convo import claude, links, summary
 from pod_convo.events import EventBus
-from pod_convo.library import Library, safe_name
+from pod_convo.library import Library, safe_name, writing
 
 FRESH_AT = 0.8  # a Chat this full (of what its AI can hold) offers Start fresh Chat
 RECAP_SECONDS = 120  # longest the AI may take to write a Recap
@@ -216,7 +215,6 @@ class Chats:
         self._trash = trash
         self._idle, self._fresh_at = idle_seconds, fresh_at
         self._lock = threading.Lock()
-        self._writing = threading.Lock()  # one read-modify-write of a Chat file at a time
         self._open: dict[tuple[str, str], _Open] = {}  # (Episode id, Chat id) → its state
         self._recapping: dict[tuple[str, str], threading.Event] = {}  # Recaps being written; set when done
         self._asking_ai: set[tuple[str, str]] = set()  # Recaps the AI is writing now (not waiting for an answer)
@@ -224,13 +222,6 @@ class Chats:
         self._speakers: dict[Path, tuple[int, dict[str, str]]] = {}  # transcript.json → (when changed, names)
 
     # ── the API ──
-
-    @contextmanager
-    def held(self):
-        """While inside, no Chat or Kept answer is written (the Episode folder is moving). Writes wait, then go to
-        wherever the Episode is by then."""
-        with self._writing:
-            yield
 
     def all(self, id: str) -> list[dict]:
         folder, _ = self._episode(id)
@@ -252,7 +243,7 @@ class Chats:
                 "started": started.isoformat(timespec="milliseconds"),
                 "continued_from": {"id": old["id"], "name": old["name"]} if old else None, "recap": None,
                 "messages": [], **({"topic": topic} if topic else {})}
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id, open_only=True)  # where it is now, if the Episode folder just moved
             self._save(_free_path(folder / "chats", f"{started:%Y-%m-%d %H-%M-%S}", chat["name"]), chat, episode)
         return self._ask(id, chat["id"], text)
@@ -264,7 +255,7 @@ class Chats:
 
     def rename(self, id: str, chat_id: str, name: str) -> dict:
         """Give a Chat a new name. Its files are renamed to match ("<start time> <name>")."""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             path, chat = self._find(folder, chat_id)
             chat["name"] = _name(name)
@@ -302,7 +293,7 @@ class Chats:
     def delete(self, id: str, chat_id: str) -> None:
         """Move a Chat's files to the Trash and stop its helper. Its Kept answers stay (they are copies). Chats that
         continue it say it is gone."""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             path, _ = self._find(folder, chat_id)
             self._trash(path)
@@ -382,9 +373,10 @@ class Chats:
                             model=self._model(ai.id))
         if reply.error or reply.stopped or not reply.text.strip():
             return
-        transcript = json.loads((folder / "transcript.json").read_text())
-        recap = links.check(re.sub(r"\s+", " ", reply.text).strip(), transcript)[0]  # times on real lines only
-        with self._writing:
+        with writing():
+            folder, episode = self._episode(id)  # where it is now: the Episode folder may have moved meanwhile
+            transcript = json.loads((folder / "transcript.json").read_text())
+            recap = links.check(re.sub(r"\s+", " ", reply.text).strip(), transcript)[0]  # times on real lines only
             path, chat = self._find(folder, chat_id)
             chat["recap"], chat["recap_upto"] = recap, upto
             self._save(path, chat, episode)
@@ -396,9 +388,9 @@ class Chats:
         waiting for its Chat's answer isn't: the AI is told of it in a later question."""
         deadline = time.monotonic() + RECAP_WAIT
         with self._lock:
-            writing = [event for (episode, chat), event in self._recapping.items()
+            being_written = [event for (episode, chat), event in self._recapping.items()
                        if episode == id and chat != chat_id and (episode, chat) in self._asking_ai]
-        for event in writing:
+        for event in being_written:
             event.wait(max(0, deadline - time.monotonic()))
         folder, _ = self._episode(id)
         others = sorted((c for _, c in self._files(folder) if c["id"] != chat_id and c.get("recap")), key=_started)
@@ -425,7 +417,7 @@ class Chats:
 
     def keep(self, id: str, chat_id: str, index: int) -> tuple[dict, bool]:
         """Keep the answer at `index` in a Chat: a copy of it with its question and links. (entry, newly kept?)"""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             _, chat = self._find(folder, chat_id)
             messages = chat["messages"]
@@ -445,7 +437,7 @@ class Chats:
 
     def let_go(self, id: str, kept_id: str) -> None:
         """Un-keep one Kept answer."""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             kept = self._kept(folder)
             if all(k["id"] != kept_id for k in kept):
@@ -472,7 +464,7 @@ class Chats:
         """Speaker names changed: kept.md is rewritten, and the web app gets the Kept answers and Chats with the new
         names. (Chat twins hold no Speaker names, so they stay. Each Chat's AI is told of the change at the start of
         its next question.)"""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             if (folder / "kept.json").exists():
                 self._save_kept(folder, self._kept(folder), episode)
@@ -526,7 +518,7 @@ class Chats:
         """Add a message to a Chat's file (read, change, write, all under one lock) and give back the Chat.
         `heard`: the Speaker names its AI now knows; `recaps`: the other Chats' Recaps it knows. `context`: how full
         its session is now."""
-        with self._writing:
+        with writing():
             folder, episode = self._episode(id)
             path, chat = self._find(folder, chat_id)
             if message:

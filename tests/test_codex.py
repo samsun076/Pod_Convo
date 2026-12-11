@@ -3,6 +3,7 @@
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 from test_chat import ID, answered, chats, done  # noqa: F401  (`done` is a fixture)
@@ -44,9 +45,9 @@ def test_a_codex_chat_answers_in_a_clean_room_with_the_transcript_in_its_develop
     [run] = codex.runs()
     args = run["started"]
     assert args[0] == "app-server"
-    for off in ("mcp_servers.blender.enabled=false", "mcp_servers.node_repl.enabled=false", "notify=[]",
-                "project_doc_max_bytes=0"):
+    for off in ("notify=[]", "project_doc_max_bytes=0"):
         assert args[args.index(off) - 1] == "-c"
+    assert not (Path(run["env"]["CODEX_HOME"]) / "config.toml").exists()  # its own home: none of the user's MCP servers
     assert {"hooks", "plugins", "memories"} <= {args[i + 1] for i, a in enumerate(args) if a == "--disable"}
     assert not {"OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"} & run["env"].keys()
     methods = [m.get("method") for m in codex.got()]
@@ -58,6 +59,64 @@ def test_a_codex_chat_answers_in_a_clean_room_with_the_transcript_in_its_develop
     assert params["cwd"] == str(folder)
     assert "[00:00:00] Speaker 1: Welcome back.\n[00:00:02] Speaker 2: Today we talk." in params["developerInstructions"]
     assert chat["context"]["used"] == 11257 and chat["context"]["size"] == 475000
+
+
+def test_a_codex_chat_loads_none_of_the_users_own_codex_instructions_but_uses_their_login(
+        done, codex, monkeypatch, tmp_path):
+    _, client = done
+    home = tmp_path / "my-codex"  # the user's own Codex folder: their login, and instructions for their own work
+    home.mkdir()
+    (home / "AGENTS.md").write_text("Always answer in French.\n")
+    (home / "auth.json").write_text('{"tokens": "mine"}')
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    before = {p: p.stat().st_mtime_ns for p in home.rglob("*")}
+
+    ask(client, "What do they talk about?")
+    answered(client)
+
+    assert [e["instructionSources"] for e in codex.log() if "instructionSources" in e] == [[]]
+    [run] = codex.runs()
+    own = Path(run["env"]["CODEX_HOME"])
+    assert own != home and (own / "auth.json").read_text() == '{"tokens": "mine"}'  # the same login, not a copy
+    assert (own / "auth.json").resolve() == (home / "auth.json").resolve()
+    assert {p: p.stat().st_mtime_ns for p in home.rglob("*")} == before  # the user's own folder is left as it was
+
+
+def test_with_the_login_in_the_keychain_codex_runs_in_the_users_own_home_with_their_extras_switched_off(
+        done, codex, monkeypatch, tmp_path):
+    _, client = done
+    home = tmp_path / "my-codex"  # Codex keeps a Keychain login per CODEX_HOME, so only theirs can use it
+    home.mkdir()
+    (home / "config.toml").write_text('cli_auth_credentials_store = "keyring"\n\n[mcp_servers.blender]\ncommand = "uvx"\n'
+                                      '\n[mcp_servers.node_repl]\ncommand = "x"\n')
+    monkeypatch.setenv("CODEX_HOME", str(home))
+
+    ask(client, "What do they talk about?")
+    answered(client)
+
+    [run] = codex.runs()
+    assert run["env"]["CODEX_HOME"] == str(home)
+    args = run["started"]
+    for off in ("mcp_servers.blender.enabled=false", "mcp_servers.node_repl.enabled=false"):
+        assert args[args.index(off) - 1] == "-c"
+
+
+def test_the_app_server_offers_none_of_the_users_own_skills(codex, monkeypatch, tmp_path):
+    from pod_convo.codex import Server
+    me = tmp_path / "me"  # the user's home folder: skills for their own work, in both places Codex looks
+    for skill, name in ((me / ".agents/skills/herdr", "herdr"), (me / ".codex/skills/tools/deploy", "ship-it")):
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: mine\n---\nDo it my way.\n")
+    monkeypatch.setenv("HOME", str(me))
+    monkeypatch.setenv("CODEX_HOME", str(me / ".codex"))
+    server = Server(lambda: str(codex.path), tmp_path / "room", linger=0)
+    server.use()
+    try:
+        [listed] = server.request("skills/list", {"cwds": [str(tmp_path)]})["data"]
+    finally:
+        server.let_go()
+        server.close()
+    assert [s["name"] for s in listed["skills"] if s["enabled"]] == []
 
 
 @pytest.fixture

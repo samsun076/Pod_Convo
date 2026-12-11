@@ -106,9 +106,11 @@
   --accent-bg: var(--card2);
   --accent-foreground: var(--ink);
   --destructive: var(--red);
+  --destructive-foreground: var(--on);
   --border: var(--line);
   --input: var(--line2);
   --ring: var(--accent);
+  --ring-focus: 3px; /* the focus ring around buttons and fields */
 }
 
 /* ── Tailwind tokens ───────────────────────────────── */
@@ -129,6 +131,7 @@
   --color-accent: var(--accent-bg);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

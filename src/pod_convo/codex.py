@@ -6,9 +6,11 @@ behind `Codex` and `Thread`, which look like claude.py's `Claude` and `Helper` t
 don't know are ignored.
 
 Codex can't drop its shell, so each thread is read-only, has no network, never asks, and runs in the Episode folder.
-Clean room: the user's hooks, plugins, apps, memories, MCP servers, `notify` and AGENTS.md are switched off for our
-app-server only (flags on its command line; the user's config files are only read, never changed). The login is the
-user's own (their `CODEX_HOME`), with every API key stripped from its environment.
+Clean room: our app-server runs with its own `CODEX_HOME` (in Application Support), so none of the user's config,
+global AGENTS.md, skills, hooks or MCP servers load; their skills in `~/.agents/skills` (and Codex's own bundled
+ones) are switched off by name, and their other extras by flags on its command line. The login is the user's own: their `auth.json` is linked in (never
+copied, moved or changed by us), and every API key is stripped from its environment. If their login is kept in the
+Keychain instead (which Codex files under their own `CODEX_HOME`), it runs in their `CODEX_HOME` with the flags only.
 """
 
 import os
@@ -33,6 +35,7 @@ USUAL_PLACES = ("~/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin
 FEATURES_OFF = ("hooks", "plugins", "remote_plugin", "apps", "memories", "browser_use", "computer_use",
                 "image_generation", "goals", "multi_agent", "tool_suggest", "skill_search", "in_app_browser")
 THREAD = {"approvalPolicy": "never", "sandbox": "read-only"}  # never asks; reads only; no network
+LOGIN = ("auth.json", "auth.json.lock", "auth.lock")  # the user's Codex login (and its locks), linked into our home
 
 
 def find() -> str | None:
@@ -56,26 +59,74 @@ def login_command(cli: str) -> str:
 
 
 def _home() -> Path:
+    """The user's own Codex folder."""
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
 
-def _args(cli: str) -> list[str]:
-    """`codex app-server` in the clean room. The user's MCP servers are each switched off by name (read from their
-    config, which is never written)."""
+def _config(home: Path) -> dict:
+    try:
+        with (home / "config.toml").open("rb") as config:
+            return tomllib.load(config)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def own_home(home: Path) -> Path | None:
+    """Make `home` our app-server's own `CODEX_HOME`, holding only links to the user's login (`LOGIN`, the ones that
+    exist; a missing `auth.json` is linked anyway, so a later `codex login` is seen). None: their login is in the
+    Keychain, which Codex keeps per `CODEX_HOME`, so it can't be shared this way."""
+    user = _home()
+    store = _config(user).get("cli_auth_credentials_store")
+    if store == "keyring" or store == "auto" and not (user / "auth.json").exists():
+        return None
+    home.mkdir(parents=True, exist_ok=True)
+    for name in LOGIN:
+        link, target = home / name, user / name
+        if not (target.exists() or name == "auth.json"):
+            continue
+        if link.is_symlink() and os.readlink(link) == str(target):
+            continue
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(target)
+    return home
+
+
+def _args(cli: str, own: bool = True) -> list[str]:
+    """`codex app-server` in the clean room. Not in its `own` home: the user's MCP servers are each switched off by name
+    (read from their config, which is never written)."""
     args = [cli, "app-server"]
     for feature in FEATURES_OFF:
         args += ["--disable", feature]
     args += ["-c", "notify=[]", "-c", "project_doc_max_bytes=0", "-c", 'web_search="disabled"',
              "-c", 'approval_policy="never"', "-c", 'sandbox_mode="read-only"']
-    try:
-        with (_home() / "config.toml").open("rb") as config:
-            servers = tomllib.load(config).get("mcp_servers") or {}
-    except (OSError, tomllib.TOMLDecodeError):
-        servers = {}
+    servers = {} if own else _config(_home()).get("mcp_servers") or {}
     for name in servers:  # codex splits the key on dots and takes the parts as they are (no quoting)
         if "." not in name:
             args += ["-c", f"mcp_servers.{name}.enabled=false"]
+    skills = _skills([Path.home() / ".agents" / "skills"] + ([] if own else [_home() / "skills"]))
+    off = ",".join(f"{{name={json.dumps(name)},enabled=false}}" for name in skills)
+    args += ["-c", "skills.bundled.enabled=false", "-c", f"skills.config=[{off}]"]
     return args
+
+
+def _skills(folders: list[Path]) -> list[str]:
+    """The names of the user's own skills in these folders: each SKILL.md's `name:` (or its folder's name)."""
+    names = set()
+    for folder in folders:
+        try:
+            found = sorted(folder.rglob("SKILL.md"))
+        except OSError:
+            continue
+        for skill in found:
+            try:
+                lines = skill.read_text(errors="replace").splitlines()
+            except OSError:
+                continue
+            name = next((line.split(":", 1)[1].strip().strip("'\"") for line in lines[1:30]
+                         if line.startswith("name:")), "") if lines[:1] == ["---"] else ""
+            names.add(name or skill.parent.name)
+    return sorted(names)
 
 
 class RpcError(Exception):
@@ -89,8 +140,10 @@ class Server:
     """The one shared `codex app-server`. `use()` before talking to it and `let_go()` after; it starts on first use
     and stops `linger` seconds after the last user lets go."""
 
-    def __init__(self, cli: Callable[[], str | None], room: Path, linger: float = LINGER_SECONDS) -> None:
+    def __init__(self, cli: Callable[[], str | None], room: Path, linger: float = LINGER_SECONDS,
+                 home: Path | None = None) -> None:
         self._cli, self._room, self._linger = cli, room, linger
+        self._home = home or room.with_name(room.name + "-home")  # our own CODEX_HOME
         self._lock = threading.RLock()  # held only briefly: the reader thread needs it too
         self._starting = threading.Lock()  # one start at a time
         self._process: subprocess.Popen | None = None
@@ -176,8 +229,11 @@ class Server:
         if not cli:
             raise HelperFailed("codex isn't installed")
         self._room.mkdir(parents=True, exist_ok=True)
+        env, own = environment(), own_home(self._home)
+        if own:
+            env["CODEX_HOME"] = str(own)
         try:
-            process = subprocess.Popen(_args(cli), cwd=self._room, env=environment(), text=True, bufsize=1,
+            process = subprocess.Popen(_args(cli, bool(own)), cwd=self._room, env=env, text=True, bufsize=1,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as error:
             raise HelperFailed(str(error)) from error

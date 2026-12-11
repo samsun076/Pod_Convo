@@ -55,6 +55,25 @@ export function estimate(step: string, duration: number): number {
   return ((ROUGH[step] ?? 60) * duration) / ROUGH_FOR
 }
 
+/** The Chat lock's words (spec §9): "Chat opens in about 3 min." while the Transcript is being made, from what is left
+ * of Get the audio and Make the Transcript. In line or waiting nobody knows when it starts, so no time then. */
+export function chatOpens(episode: {
+  status: string
+  step: string | null
+  progress: number | null
+  steps_done: string[]
+  duration: number
+}): string {
+  if (episode.status !== 'working') return 'Chat opens when the Transcript is done.'
+  const left = ['audio', 'transcript']
+    .filter((id) => !episode.steps_done.includes(id))
+    .reduce((sum, id) => {
+      const part = id === episode.step ? (100 - (episode.progress ?? 0)) / 100 : 1
+      return sum + estimate(id, episode.duration) * part
+    }, 0)
+  return `Chat opens in about ${about(left)}.`
+}
+
 /** Bytes as people read them: "612 MB", "1.1 GB". */
 export function size(bytes: number): string {
   return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`

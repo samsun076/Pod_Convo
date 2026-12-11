@@ -899,6 +899,8 @@ dependencies = [
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "mlx-whisper", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
+    { name = "pydantic" },
+    { name = "starlette" },
     { name = "uvicorn" },
     { name = "yt-dlp", extra = ["curl-cffi", "default", "deno"] },
 ]
@@ -911,12 +913,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.115,<0.168" },
     { name = "imageio-ffmpeg", specifier = "==0.8.2" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.32.5" },
     { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.6.10" },
     { name = "mlx-whisper", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.4.3" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+    { name = "starlette", specifier = ">=1.6,<2" },
+    { name = "uvicorn", specifier = ">=0.30,<0.57" },
     { name = "yt-dlp", extras = ["curl-cffi", "default", "deno"], specifier = ">=2026.12.6" },
 ]
 

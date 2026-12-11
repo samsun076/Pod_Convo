@@ -6,13 +6,17 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
+# `uv tool install` doesn't use uv.lock, so what the server is built on has an upper bound (a 0.x minor release may
+# break, like a major one). yt-dlp has none: the app updates it itself, as YouTube changes.
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.115,<0.168",
     "imageio-ffmpeg==0.8.2",
     "mlx==0.32.5 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
     "mlx-audio==0.6.10 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
     "mlx-whisper==0.4.3 ; platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "uvicorn>=0.30",
+    "pydantic>=2.9,<3",
+    "starlette>=1.6,<2",
+    "uvicorn>=0.30,<0.57",
     "yt-dlp[curl-cffi,default,deno]>=2026.12.6",
 ]
 

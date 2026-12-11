@@ -160,3 +160,17 @@ def test_open_log_folder_shows_the_server_log_in_finder(opened, settings_dir, ma
     _, client = opened
     assert client.post("/api/log-folder").status_code == 200
     assert mac.shown == [settings_dir / "server.log"]
+
+
+def test_an_episode_waiting_for_models_doesnt_stop_a_move(opened, episode_folder, tmp_path):
+    """After a model download failed for good, an Episode waits for Retry: it isn't being processed."""
+    _, client = opened
+    folder = ready_episode(episode_folder, "Show A", "aaaaaaaaaaa")
+    waiting = json.loads((folder / "episode.json").read_text()) | {
+        "status": "waiting", "step": "transcript", "waiting_for": "models", "note": "Waiting for models…"}
+    (folder / "episode.json").write_text(json.dumps(waiting))
+
+    moved = client.post("/api/settings/episode-folder", json={"folder": str(tmp_path / "Elsewhere")})
+
+    assert moved.status_code == 200, moved.text
+    assert client.get("/api/episodes/aaaaaaaaaaa").json()["episode"]["status"] == "waiting"

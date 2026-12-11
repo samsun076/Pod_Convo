@@ -75,10 +75,12 @@ export function ChatPane({
   starters,
   askAbout,
   broke = false,
+  opens = 'Chat opens when the Transcript is done.',
 }: {
   id: string
   open: boolean
   broke?: boolean // the Episode failed before its Transcript was done
+  opens?: string // while locked: when Chat opens ("Chat opens in about 3 min.")
   player: Player
   kept: Kept
   starters?: string[] | null
@@ -137,7 +139,7 @@ export function ChatPane({
     if (askAbout) box.current?.focus()
   }, [askAbout])
 
-  if (!open) return <ChatLocked broke={broke} />
+  if (!open) return <ChatLocked broke={broke} opens={opens} />
 
   const startNew = (ai?: string) => {
     setFresh({ ai })
@@ -913,7 +915,7 @@ function Moments({ moments, player }: { moments: TimeLink[]; player: Player }) {
 }
 
 /** Chat isn't open yet (spec §9: locked while the Transcript is being made). */
-function ChatLocked({ broke }: { broke: boolean }) {
+function ChatLocked({ broke, opens }: { broke: boolean; opens: string }) {
   return (
     <>
       <ChatHeader name="Chat" />
@@ -922,7 +924,7 @@ function ChatLocked({ broke }: { broke: boolean }) {
           <Lock aria-hidden className="size-icon" />
         </div>
         <h2 className="font-display text-lock text-foreground">
-          {broke ? 'No Chat for this Episode yet.' : 'Chat opens when the Transcript is done.'}
+          {broke ? 'No Chat for this Episode yet.' : opens}
         </h2>
         <p className="max-w-lock">
           {broke
