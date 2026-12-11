@@ -7,6 +7,7 @@ behind `Helper`, so the SDK could be swapped back in here alone. Message types w
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import threading
@@ -20,6 +21,7 @@ STRIPPED = ("ANTHROPIC_API_KEY", "CODEX_API_KEY", "OPENAI_API_KEY")
 # Clean room, belt and braces on top of `--setting-sources ""`: no CLAUDE.md, no auto-memory.
 CLEAN_ROOM = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # Where `claude` usually is, for when the app was started without the user's shell PATH (the launcher).
+STOP_SECONDS = 5  # after Stop's interrupt, how long an answer may go on before its helper is killed
 USUAL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 
 
@@ -37,8 +39,63 @@ def environment(environ: dict[str, str] | None = None) -> dict[str, str]:
     return {k: v for k, v in environ.items() if k not in STRIPPED} | CLEAN_ROOM
 
 
+def login_command(cli: str) -> str:
+    """The real `claude auth login`, for the user to run in Terminal. Same config folder as the helpers use."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config else "") + f"{shlex.quote(cli)} auth login"
+
+
+def _args(cli: str) -> list[str]:
+    """`claude` in JSON mode, in the clean room: no tools, none of the user's settings, hooks, plugins or MCP."""
+    return [
+        cli, "-p",
+        "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--include-partial-messages",
+        "--tools", "",  # no tools
+        "--setting-sources", "",  # clean room: none of the user's settings (hooks, plugins, CLAUDE.md)
+        "--strict-mcp-config",  # …and no MCP servers
+        "--disable-slash-commands",
+    ]
+
+
+def signed_in(cli: str, room: Path, seconds: float = 15) -> bool:
+    """Is `claude` signed in? Asks its startup reply (`initialize`), which says `tokenSource: "none"` when it isn't.
+    No question is sent. Started exactly like a helper, so it sees the same login."""
+    room.mkdir(parents=True, exist_ok=True)
+    try:
+        process = subprocess.Popen(_args(cli), cwd=room, env=environment(), text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        raise HelperFailed(str(error)) from error
+    timer = threading.Timer(seconds, process.kill)
+    timer.start()
+    try:
+        process.stdin.write(json.dumps({"type": "control_request", "request_id": "sign-in",
+                                        "request": {"subtype": "initialize"}}) + "\n")
+        process.stdin.flush()
+        for line in process.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            response = message.get("response") or {}
+            if message.get("type") == "control_response" and response.get("request_id") == "sign-in":
+                return (response.get("response") or {}).get("account", {}).get("tokenSource") != "none"
+        raise HelperFailed(f"claude stopped (exit {process.wait()})")
+    except OSError as error:
+        raise HelperFailed(str(error)) from error
+    finally:
+        timer.cancel()
+        process.kill()
+        process.wait()
+
+
 class HelperFailed(Exception):
     """`claude` couldn't start, or stopped before it answered. `str()` is the raw detail."""
+
+
+class ResumeFailed(HelperFailed):
+    """`--resume <session id>` didn't work (the CLI no longer has that session)."""
 
 
 @dataclass
@@ -47,22 +104,15 @@ class Reply:
     session_id: str | None = None
     error: str | None = None  # the CLI's own words when `is_error` (not the result subtype: spec §8)
     stopped: bool = False  # cut short by `interrupt()`
+    problem: str | None = None  # with `error`: "signed_out" or "usage_limit"
+    resets_at: float | None = None  # usage limit: when it lifts (Unix time), if the CLI said
 
 
 class Helper:
     """One running `claude -p` with stream-json in and out, for one Chat. Ask one question at a time."""
 
     def __init__(self, cli: str, room: Path, prompt: Path, resume: str | None = None) -> None:
-        args = [
-            cli, "-p",
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--include-partial-messages",
-            "--tools", "",  # no tools
-            "--setting-sources", "",  # clean room: none of the user's settings (hooks, plugins, CLAUDE.md)
-            "--strict-mcp-config",  # …and no MCP servers
-            "--disable-slash-commands",
-            "--append-system-prompt-file", str(prompt),
-        ]
+        args = _args(cli) + ["--append-system-prompt-file", str(prompt)]
         if resume:
             args += ["--resume", resume]
         room.mkdir(parents=True, exist_ok=True)
@@ -73,15 +123,29 @@ class Helper:
             )
         except OSError as error:
             raise HelperFailed(str(error)) from error
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._resume, self._started = resume, False  # `_started`: the CLI said it's up (its `init` message)
+        self._asked, self._busy, self._stopping = 0, False, False
         self._stderr: list[str] = []
         threading.Thread(target=self._read_stderr, daemon=True).start()
         self.session_id = resume
 
     def ask(self, text: str, on_text: Callable[[str], None]) -> Reply:
         """Send one question; `on_text(all text so far)` as it streams. Returns when the answer is done."""
-        self._send({"type": "user", "message": {"role": "user", "content": text}})
-        reply, streamed = Reply(session_id=self.session_id), False
+        with self._lock:
+            self._asked += 1
+            self._busy, self._stopping = True, False
+        try:
+            return self._ask(text, on_text)
+        finally:
+            self._busy = False
+
+    def _ask(self, text: str, on_text: Callable[[str], None]) -> Reply:
+        try:
+            self._send({"type": "user", "message": {"role": "user", "content": text}})
+        except HelperFailed:
+            pass  # it already stopped: what it said on the way out is read below
+        reply, streamed, refused = Reply(session_id=self.session_id), False, None
         for line in self._process.stdout:
             try:
                 message = json.loads(line)
@@ -89,12 +153,20 @@ class Helper:
                 continue
             kind = message.get("type")
             reply.session_id = message.get("session_id") or reply.session_id
-            if kind == "stream_event":
+            if kind == "system" and message.get("subtype") == "init":
+                self._started = True
+            elif kind == "stream_event":
                 delta = message.get("event", {}).get("delta", {})
                 if delta.get("type") == "text_delta":
                     reply.text += delta.get("text", "")
                     streamed = True
                     on_text(reply.text)
+            elif kind == "assistant" and message.get("error"):  # the API refused: its words go in `error`
+                refused = message["error"]
+            elif kind == "rate_limit_event":
+                limit = message.get("rate_limit_info") or {}
+                if limit.get("status") == "rejected":
+                    refused, reply.resets_at = "rate_limit", limit.get("resetsAt")
             elif kind == "assistant" and not streamed:  # no partial messages: take the whole one
                 said = "".join(b.get("text", "") for b in message.get("message", {}).get("content", [])
                                if b.get("type") == "text")
@@ -103,27 +175,53 @@ class Helper:
                     on_text(reply.text)
             elif kind == "result":
                 if message.get("is_error"):
-                    if message.get("subtype") == "error_during_execution" and self._interrupted:
+                    if self._stopping and message.get("subtype") == "error_during_execution":
                         reply.stopped = True
+                    elif self._resume and not self._started:  # `--resume` failed: the session is gone
+                        raise ResumeFailed(str(message.get("errors") or message.get("result") or message))
                     else:
                         reply.error = str(message.get("result") or message.get("errors") or message)
+                        if refused == "authentication_failed" or message.get("api_error_status") == 401:
+                            reply.problem = "signed_out"
+                        elif refused == "rate_limit":
+                            reply.problem = "usage_limit"
                 elif not reply.text and message.get("result"):
                     reply.text = message["result"]
                     on_text(reply.text)
                 self.session_id = reply.session_id
-                self._interrupted = False
                 return reply
-            # anything else (system, rate limits, control replies, types we don't know yet): ignored
+            # anything else (system, control replies, types we don't know yet): ignored
         self._process.wait()
+        if self._stopping:  # killed by Stop: keep what came before
+            reply.stopped = True
+            self.session_id = reply.session_id
+            return reply
         raise HelperFailed("".join(self._stderr).strip() or f"claude stopped (exit {self._process.returncode})")
 
-    _interrupted = False
+    def stop(self, force: bool = False) -> None:
+        """Stop the answer being written: the CLI's own interrupt, and if it is still going `STOP_SECONDS` later,
+        kill the helper. `force`: kill it now. Either way the next question starts a new one with `--resume`."""
+        with self._lock:
+            if not self._busy:
+                return
+            self._stopping, asked = True, self._asked
+        if force:
+            self._process.kill()
+            return
+        try:
+            self._send({"type": "control_request", "request_id": f"stop-{uuid.uuid4().hex[:8]}",
+                        "request": {"subtype": "interrupt"}})
+        except HelperFailed:
+            self._process.kill()
+            return
 
-    def interrupt(self) -> None:
-        """Stop the answer being written, with the CLI's own interrupt. The helper stays up for the next one."""
-        self._interrupted = True
-        self._send({"type": "control_request", "request_id": f"stop-{uuid.uuid4().hex[:8]}",
-                    "request": {"subtype": "interrupt"}})
+        def kill_if_still_going() -> None:
+            if self._busy and self._asked == asked:
+                self._process.kill()
+
+        timer = threading.Timer(STOP_SECONDS, kill_if_still_going)
+        timer.daemon = True
+        timer.start()
 
     def close(self) -> None:
         """Stop the helper: end its input, wait a few seconds, then kill."""

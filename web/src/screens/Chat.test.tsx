@@ -39,10 +39,12 @@ const saved: Chat = {
 }
 let chats: Chat[]
 let posted: { url: string; body: unknown }[]
+let signedIn: boolean
 
 beforeEach(() => {
   chats = []
   posted = []
+  signedIn = true
   FakePlayer.made = []
   vi.stubGlobal('YT', FakeYT)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -64,6 +66,7 @@ beforeEach(() => {
       return reply({}, 200)
     }
     if (url === '/api/problems') return reply({ problems: [] })
+    if (url === '/api/claude/sign-in') return reply({ signed_in: signedIn })
     if (url === `/api/episodes/${episode.id}`) return reply({ episode, youtube: null })
     if (url === `/api/episodes/${episode.id}/transcript`) return reply(transcript)
     if (url === `/api/episodes/${episode.id}/chats`) return reply({ chats })
@@ -72,7 +75,10 @@ beforeEach(() => {
   location.hash = `#/episode/${episode.id}`
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 test('a saved Chat shows again: the question in a bubble, the answer with ▶ times, and the AI in the header', async () => {
   chats = [saved]
@@ -146,4 +152,67 @@ test('an answer that broke shows inline, with its details', async () => {
 
   expect(await screen.findByText("Claude couldn't answer.")).toBeInTheDocument()
   expect(screen.getByText('Ask again in a moment.')).toBeInTheDocument()
+})
+
+const chatPosts = () => posted.filter((p) => p.url.includes('/chats'))
+
+test('signed out: Chat says so with Sign in, keeps what was typed, and says "Send again" once signed in', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  signedIn = false
+  render(<App />)
+
+  expect(await screen.findByText("Claude isn't signed in.")).toBeInTheDocument()
+  const box = screen.getByRole('textbox', { name: 'Ask about this Episode' })
+  fireEvent.change(box, { target: { value: 'Who is the guest?' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' })) // never disabled…
+  await act(async () => {})
+  expect(chatPosts()).toEqual([]) // …but nothing goes to a signed-out Claude
+  expect(box).toHaveValue('Who is the guest?')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(posted).toContainEqual({ url: '/api/claude/sign-in', body: {} }) // opens Terminal running `claude auth login`
+
+  signedIn = true // the user signed in, in Terminal
+  await act(async () => vi.advanceTimersByTimeAsync(3000))
+  expect(screen.getByText('Signed in. Send again.')).toBeInTheDocument()
+  expect(screen.queryByText("Claude isn't signed in.")).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await act(async () => {})
+  expect(chatPosts()).toEqual([{ url: `/api/episodes/${episode.id}/chats`, body: { text: 'Who is the guest?' } }])
+})
+
+test('sign-in is checked again when the window gets focus, and when an answer comes back signed out', async () => {
+  chats = [saved]
+  render(<App />)
+  await screen.findByText('Who is the guest?', { selector: '[data-role=user]' })
+
+  signedIn = false
+  await act(async () => fireEvent.focus(window))
+  expect(await screen.findByText("Claude isn't signed in.")).toBeInTheDocument()
+
+  signedIn = true
+  await act(async () => fireEvent.focus(window))
+  expect(await screen.findByText('Signed in. Send again.')).toBeInTheDocument()
+
+  signedIn = false // signed out somewhere else, mid-chat
+  const refused = { role: 'ai' as const, text: '', at: '', error: { message: "Claude isn't signed in.", advice: 'Sign in, then send again.', details: 'Not logged in', kind: 'signed_out' } }
+  const chat = { ...saved, messages: [...saved.messages, { role: 'user' as const, text: 'And then?', at: '' }, refused] }
+  await act(async () => FakeSource.emit('chat', { episode: episode.id, chat }))
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.getAllByText("Claude isn't signed in.")).toHaveLength(1)
+})
+
+test('Stop uses the CLI\'s interrupt; if Claude is still going a few seconds later, Force stop shows', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  chats = [{ ...saved, answering: true, draft: { status: 'Writing…', text: 'Paul' } }]
+  render(<App />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/stop`, body: {} })
+  expect(screen.queryByRole('button', { name: 'Force stop' })).not.toBeInTheDocument()
+
+  await act(async () => vi.advanceTimersByTimeAsync(3000))
+  fireEvent.click(screen.getByRole('button', { name: 'Force stop' }))
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/c1/stop`, body: { force: true } })
 })

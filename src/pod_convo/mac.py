@@ -1,8 +1,9 @@
-"""The Mac edge: the Trash, keeping the Mac awake, and whether the internet is there."""
+"""The Mac edge: the Trash, keeping the Mac awake, whether the internet is there, and Terminal."""
 
 import os
 import socket
 import subprocess
+import tempfile
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -44,3 +45,12 @@ class Mac:
             return True
         except OSError:
             return False
+
+    def run_in_terminal(self, command: str) -> None:
+        """Open a new macOS Terminal window running `command` (a shell line). Done by opening a `.command` file
+        (it deletes itself), so no "wants to control Terminal" permission is needed, unlike AppleScript."""
+        handle, name = tempfile.mkstemp(prefix="pod-convo-", suffix=".command")
+        with os.fdopen(handle, "w") as script:
+            script.write(f'#!/bin/sh\nrm -f "$0"\n{command}\n')
+        os.chmod(name, 0o700)
+        subprocess.run(["/usr/bin/open", "-a", "Terminal", name], check=True, capture_output=True, timeout=30)
