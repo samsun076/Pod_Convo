@@ -1,0 +1,281 @@
+"""Chats about an Episode (spec §8, §9 Chat). Each is saved in the Episode folder as `chats/<start time> <name>.json`
+plus a Markdown twin. The AI answering is the user's own `claude`, one helper per open Chat (see claude.py)."""
+
+import json
+import queue
+import re
+import secrets
+import threading
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from pod_convo import claude
+from pod_convo.events import EventBus
+from pod_convo.library import Library, safe_name
+
+IDLE_SECONDS = 10 * 60  # a helper with nothing to do this long is stopped; the next question resumes its session
+NAME_LENGTH = 80
+AI_NAMES = {"claude": "Claude"}
+TIME = re.compile(r"\[(\d{1,2}):(\d{2}):(\d{2})(?:\s*[–-]\s*[\d:]+)?\]")  # [hh:mm:ss] in an answer (a range: its start)
+
+
+class NotFound(Exception):
+    pass
+
+
+class Locked(Exception):
+    """The Transcript isn't done, so Chat isn't open yet."""
+
+
+def system_prompt(episode: dict, transcript: dict) -> str:
+    """What the AI is told before any question: how to answer, then the whole Transcript (Speaker names + times)."""
+    names = speaker_names(transcript)
+    date = episode.get("upload_date") or ""
+    out = [
+        "You answer questions about one podcast Episode, using its Transcript below.",
+        "",
+        f"Episode: {episode['title']}",
+        f"Show: {episode['show']}",
+        *([f"Published: {date[:4]}-{date[4:6]}-{date[6:8]}"] if len(date) == 8 else []),
+        f"Speakers: {', '.join(names.values())}",
+        "",
+        "How to answer:",
+        "- Answer from the Transcript only. If it doesn't cover the question, say so plainly.",
+        "- Point to the moments you use: add the time of the Transcript line, like [00:12:34]. One time, not a range.",
+        "- Write plain, short paragraphs. No headings, tables or Markdown.",
+        "",
+        "Transcript:",
+    ]
+    out += [f"[{_clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
+    return "\n".join(out) + "\n"
+
+
+def speaker_names(transcript: dict) -> dict[str, str]:
+    """Speaker id → name, or "Speaker 1", "Speaker 2"… in list order."""
+    return {s["id"]: s.get("name") or f"Speaker {n}" for n, s in enumerate(transcript["speakers"], start=1)}
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def _name(question: str) -> str:
+    """A Chat's name: its first question, on one line, cut at a word if long."""
+    name = re.sub(r"\s+", " ", question).strip()
+    return name if len(name) <= NAME_LENGTH else name[:NAME_LENGTH].rsplit(" ", 1)[0] + "…"
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def markdown(chat: dict, episode: dict) -> str:
+    """The people-readable twin. Times in answers link to YouTube at that second."""
+    url = episode.get("url") or f"https://www.youtube.com/watch?v={episode['id']}"
+    ai = AI_NAMES.get(chat["ai"], chat["ai"])
+
+    def link(match: re.Match) -> str:
+        h, m, s = map(int, match.groups())
+        return f"[{match.group(1)}:{match.group(2)}:{match.group(3)}]({url}&t={h * 3600 + m * 60 + s}s)"
+
+    out = [f"# {chat['name']}", "", f"**Episode:** {episode['title']}  ", f"**AI:** {ai} · your login  ",
+           f"**Started:** {chat['started']}", ""]
+    for message in chat["messages"]:
+        if message["role"] == "user":
+            out += [f"**You:** {message['text']}", ""]
+        elif message.get("error"):
+            out += [f"**{ai}:** _{message['error']['message']}_", ""]
+        else:
+            out += [f"**{ai}:** {TIME.sub(link, message['text'])}" + (" _(stopped)_" if message.get("stopped") else ""), ""]
+    return "\n".join(out)
+
+
+class _Open:
+    """A Chat with a question in hand or a helper running: its queue, helper and the answer being written."""
+
+    def __init__(self) -> None:
+        self.questions: queue.Queue[str] = queue.Queue()
+        self.pending = 0  # questions asked and not yet answered
+        self.helper: claude.Helper | None = None
+        self.draft: dict | None = None  # {status, text} while answering
+
+
+class Chats:
+    def __init__(self, library: Callable[[], Library], events: EventBus, room: Path,
+                 cli: Callable[[], str | None] = claude.find, idle_seconds: float = IDLE_SECONDS) -> None:
+        self._library, self._events, self._room, self._cli = library, events, room, cli
+        self._idle = idle_seconds
+        self._lock = threading.Lock()
+        self._open: dict[tuple[str, str], _Open] = {}  # (Episode id, Chat id) → its state
+
+    # ── the API ──
+
+    def all(self, id: str) -> list[dict]:
+        folder, _ = self._episode(id)
+        found = [chat for _, chat in self._files(folder)]
+        found.sort(key=lambda chat: chat["started"], reverse=True)
+        return [self._out(id, chat) for chat in found]
+
+    def start(self, id: str, text: str) -> dict:
+        """A new Chat named after its first question, which is asked at once."""
+        folder, episode = self._episode(id, open_only=True)
+        started = datetime.now().astimezone()
+        chat = {"id": secrets.token_hex(6), "name": _name(text), "ai": "claude", "session_id": None,
+                "started": started.isoformat(timespec="seconds"), "continued_from": None, "recap": None,
+                "messages": []}
+        path = folder / "chats" / f"{started:%Y-%m-%d %H-%M-%S} {safe_name(chat['name'], NAME_LENGTH)}.json"
+        return self._ask(id, path, chat, episode, text)
+
+    def ask(self, id: str, chat_id: str, text: str) -> dict:
+        folder, episode = self._episode(id, open_only=True)
+        path, chat = self._find(folder, chat_id)
+        return self._ask(id, path, chat, episode, text)
+
+    def stop(self, id: str, chat_id: str) -> None:
+        """Stop the answer being written (the CLI's own interrupt). Questions asked after it still get answered."""
+        with self._lock:
+            state = self._open.get((id, chat_id))
+        if state and state.helper and state.draft:
+            state.helper.interrupt()
+
+    def close(self) -> None:
+        """Stop every helper (the server is stopping)."""
+        with self._lock:
+            helpers = [s.helper for s in self._open.values() if s.helper]
+        for helper in helpers:
+            helper.close()
+
+    # ── answering ──
+
+    def _ask(self, id: str, path: Path, chat: dict, episode: dict, text: str) -> dict:
+        chat["messages"].append({"role": "user", "text": text, "at": _now()})
+        self._save(path, chat, episode)
+        with self._lock:
+            state = self._open.get((id, chat["id"]))
+            if state is None:
+                state = self._open[(id, chat["id"])] = _Open()
+                threading.Thread(target=self._work, args=(id, chat["id"], state), daemon=True).start()
+            state.pending += 1
+            state.questions.put(text)
+        out = self._out(id, chat)
+        self._events.publish("chat", {"episode": id, "chat": out})
+        return out
+
+    def _work(self, id: str, chat_id: str, state: _Open) -> None:
+        """One Chat's worker: answers its questions in order; after `idle_seconds` with none, stops its helper."""
+        while True:
+            try:
+                text = state.questions.get(timeout=self._idle)
+            except queue.Empty:
+                with self._lock:
+                    if not state.questions.empty():
+                        continue
+                    del self._open[(id, chat_id)]
+                if state.helper:
+                    state.helper.close()
+                return
+            message = self._answer(id, chat_id, state, text)
+            try:
+                folder, episode = self._episode(id)
+                path, chat = self._find(folder, chat_id)
+            except NotFound:
+                continue  # deleted meanwhile
+            chat["messages"].append(message)
+            if state.helper:
+                chat["session_id"] = state.helper.session_id or chat["session_id"]
+            self._save(path, chat, episode)
+            with self._lock:
+                state.pending -= 1
+                state.draft = None
+            self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
+
+    def _answer(self, id: str, chat_id: str, state: _Open, text: str) -> dict:
+        def show(status: str, said: str = "") -> None:
+            state.draft = {"status": status, "text": said}
+            self._events.publish("chat_draft", {"episode": id, "chat": chat_id} | state.draft)
+
+        try:
+            if not state.helper or not state.helper.alive():
+                show("Opening Claude…")
+                state.helper = self._start_helper(id, chat_id)
+            show("Reading the Transcript…")
+            reply = state.helper.ask(text, lambda said: show("Writing…", said))
+        except _NoClaude:
+            return _broke("Pod_Convo couldn't find Claude.", "Install Claude Code and sign in, then ask again.",
+                          "No `claude` on PATH or in the usual places.")
+        except claude.HelperFailed as failed:
+            state.helper = None
+            return _broke("Claude stopped before it answered.", "Ask again.", str(failed))
+        message = {"role": "ai", "text": reply.text, "at": _now()}
+        if reply.stopped:
+            message["stopped"] = True
+        if reply.error:
+            message |= _broke("Claude couldn't answer.", "Ask again in a moment.", reply.error)
+        return message
+
+    def _start_helper(self, id: str, chat_id: str) -> claude.Helper:
+        cli = self._cli()
+        if not cli:
+            raise _NoClaude()
+        folder, episode = self._episode(id)
+        _, chat = self._find(folder, chat_id)
+        transcript = json.loads((folder / "transcript.json").read_text())
+        prompt = self._room / f"{chat_id}.md"
+        self._room.mkdir(parents=True, exist_ok=True)
+        prompt.write_text(system_prompt(episode, transcript))
+        return claude.Helper(cli, self._room, prompt, resume=chat["session_id"])
+
+    # ── files ──
+
+    def _episode(self, id: str, open_only: bool = False) -> tuple[Path, dict]:
+        found = self._library().find(id)
+        if not found:
+            raise NotFound()
+        if open_only and not found[1].get("transcript_done"):
+            raise Locked()
+        return found
+
+    @staticmethod
+    def _files(folder: Path) -> list[tuple[Path, dict]]:
+        found = []
+        for path in (folder / "chats").glob("*.json"):
+            try:
+                chat = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(chat, dict) and {"id", "name", "messages", "started"} <= chat.keys():
+                found.append((path, chat))
+        return found
+
+    def _find(self, folder: Path, chat_id: str) -> tuple[Path, dict]:
+        found = next(((p, c) for p, c in self._files(folder) if c["id"] == chat_id), None)
+        if not found:
+            raise NotFound()
+        return found
+
+    @staticmethod
+    def _save(path: Path, chat: dict, episode: dict) -> None:
+        path.parent.mkdir(exist_ok=True)
+        temp = path.with_name(f".{path.name}.tmp")
+        temp.write_text(json.dumps(chat, indent=2, ensure_ascii=False))
+        temp.replace(path)
+        path.with_suffix(".md").write_text(markdown(chat, episode))
+
+    def _out(self, id: str, chat: dict) -> dict:
+        """A Chat as the API gives it."""
+        with self._lock:
+            state = self._open.get((id, chat["id"]))
+            answering = bool(state and state.pending)
+            draft = dict(state.draft) if state and state.draft else None
+        return {"id": chat["id"], "name": chat["name"], "ai": chat["ai"], "started": chat["started"],
+                "messages": chat["messages"], "answering": answering, "draft": draft}
+
+
+class _NoClaude(Exception):
+    pass
+
+
+def _broke(message: str, advice: str, details: str) -> dict:
+    return {"role": "ai", "text": "", "at": _now(), "error": {"message": message, "advice": advice, "details": details}}

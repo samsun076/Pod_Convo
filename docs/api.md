@@ -38,6 +38,8 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `episode` | `<Episode card>` | An Episode was added or changed: status, step, % (each whole percent), error. |
 | `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
 | `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
+| `chat` | `{ "episode": "<video id>", "chat": <Chat> }` | A Chat changed: a question was asked, or an answer was saved. |
+| `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words. |
 
 Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
 
@@ -136,6 +138,46 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 - `lines`: one per paragraph, in order. Times in seconds. No word times here (they stay in `transcript.json`).
 - Before any words: `{ "done": false, "speakers": [], "lines": [] }`.
 - A `name` of `null` shows as "Speaker 1", "Speaker 2"… in list order.
+
+### Chat
+
+The user's own `claude` answers, grounded in the Episode's Transcript (spec §8). The app runs it in JSON mode, speaking the CLI's stream-json protocol itself (not through the Agent SDK, whose wheels bundle a second ~140 MB `claude`): `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools "" --setting-sources "" --strict-mcp-config --disable-slash-commands --append-system-prompt-file <file>`, plus `--resume <session id>` when the Chat already has a session.
+- **One helper process per open Chat.** Follow-up questions go to the same one and queue up in order. It is stopped after **10 min** with nothing to do (and when the server stops); the next question starts it again with `--resume`.
+- **System prompt:** how to answer, then the whole Transcript, one line per paragraph: `[hh:mm:ss] <Speaker name>: <text>` (unnamed Speakers are "Speaker 1", "Speaker 2"…). Written to `<settings folder>/ai-room/<Chat id>.md` each time the helper starts.
+- **No tools, clean room:** `--tools ""`; `--setting-sources ""` and `--strict-mcp-config` keep out the user's settings, hooks, plugins and MCP servers; `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keep out every CLAUDE.md and auto-memory. It runs in the empty folder `<settings folder>/ai-room/`.
+- **Billing:** `ANTHROPIC_API_KEY`, `CODEX_API_KEY` and `OPENAI_API_KEY` are removed from its environment, so it always uses the user's login.
+- `claude` is found on `PATH`, else in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`.
+
+Saved in the Episode folder as `chats/<start time> <name>.json` (start time `YYYY-MM-DD HH-MM-SS`, local) plus a `.md` twin, where `[hh:mm:ss]` in answers link to YouTube at that second. The JSON:
+
+```json
+{ "id": "a1b2c3d4e5f6", "name": "Who is the guest?", "ai": "claude", "session_id": "<claude session id>",
+  "started": "2026-12-11T10:59:55-05:00", "continued_from": null, "recap": null,
+  "messages": [ { "role": "user", "text": "Who is the guest?", "at": "…" }, { "role": "ai", "text": "…", "at": "…" } ] }
+```
+
+A **Chat** as the API gives it:
+
+```json
+{ "id": "a1b2c3d4e5f6", "name": "Who is the guest?", "ai": "claude", "started": "2026-12-11T10:59:55-05:00",
+  "messages": [ … ], "answering": true, "draft": { "status": "Writing…", "text": "Paul Christiano, who…" } }
+```
+
+- `name`: the first question.
+- `messages`: in order. An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details" }` (it broke; show it inline).
+- `answering`: a question is waiting for its answer. `draft`: the answer being written right now (`status` is one quiet line: "Opening Claude…", "Reading the Transcript…", "Writing…"), else `null`.
+
+#### `GET /api/episodes/{id}/chats`
+`{ "chats": [ <Chat>, … ] }`, newest first. `404` no such Episode.
+
+#### `POST /api/episodes/{id}/chats`
+Start a Chat with its first question. Body: `{ "text": "Who is the guest?" }`. `201` `{ "chat": <Chat> }` with the question saved; the answer follows as `chat_draft` events, then a `chat` event. `409` the Transcript isn't done (Chat is locked). `404` no such Episode. `422` empty question.
+
+#### `POST /api/episodes/{id}/chats/{chat}/messages`
+Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`. Same errors as above (`404` also for no such Chat).
+
+#### `POST /api/episodes/{id}/chats/{chat}/stop`
+Stop the answer being written, with the CLI's own interrupt. The words so far are saved, marked `stopped`. `200` `{}`.
 
 ### `POST /api/episodes/{id}/retry`
 Put a `failed` Episode back in line, **at the end**. It resumes from the step that failed.

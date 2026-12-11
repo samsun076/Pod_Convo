@@ -4,7 +4,7 @@
  */
 import { connectEvents } from './events'
 
-const KINDS = ['hello', 'episode', 'episode_removed', 'problems'] as const
+const KINDS = ['hello', 'episode', 'episode_removed', 'problems', 'chat', 'chat_draft'] as const
 /** `dropped` is ours, not the server's: the stream broke (maybe the server is gone). */
 type Kind = (typeof KINDS)[number] | 'dropped'
 type Handler = (data: never) => void

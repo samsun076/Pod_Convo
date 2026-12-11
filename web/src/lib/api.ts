@@ -87,3 +87,50 @@ export async function listProblems(): Promise<Problem[]> {
   const response = await fetch('/api/problems').catch(() => null)
   return response?.ok ? (await response.json()).problems : []
 }
+
+/** One message in a Chat. An answer may be cut short by Stop, or have broken. */
+export type ChatMessage = {
+  role: 'user' | 'ai'
+  text: string
+  at: string
+  stopped?: boolean
+  error?: EpisodeError
+}
+
+/** A Chat about one Episode (see docs/api.md, Chat). */
+export type Chat = {
+  id: string
+  name: string
+  /** Which AI answers: "claude" */
+  ai: string
+  started: string
+  messages: ChatMessage[]
+  /** A question is waiting for its answer. */
+  answering: boolean
+  /** The answer being written right now. */
+  draft: ChatDraft | null
+}
+
+export type ChatDraft = { status: string; text: string }
+
+const chatsUrl = (id: string) => `/api/episodes/${encodeURIComponent(id)}/chats`
+
+export async function listChats(id: string): Promise<Chat[]> {
+  const response = await fetch(chatsUrl(id)).catch(() => null)
+  return response?.ok ? (await response.json()).chats : []
+}
+
+/** Ask a question: in a new Chat (named after it) or, with `chat`, as a follow-up. Null if it wasn't taken. */
+export async function askChat(id: string, text: string, chat?: string): Promise<Chat | null> {
+  const url = chat ? `${chatsUrl(id)}/${encodeURIComponent(chat)}/messages` : chatsUrl(id)
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+  }).catch(() => null)
+  return response?.ok ? (await response.json()).chat : null
+}
+
+export async function stopChat(id: string, chat: string): Promise<void> {
+  await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}/stop`, { method: 'POST' }).catch(() => null)
+}

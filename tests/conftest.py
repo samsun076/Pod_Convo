@@ -2,6 +2,7 @@ import json
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -252,6 +253,40 @@ def speakers() -> FakeSpeakers:
     return FakeSpeakers()
 
 
+class FakeClaude:
+    """Stands in for the user's own `claude` (see fake_claude.py): a real program the app runs, replaying a
+    recorded answer. `set(answer=…, error=…, hold=True)` before asking; `runs()` is what each run saw."""
+
+    def __init__(self, folder: Path) -> None:
+        folder.mkdir()
+        self.path = folder / "claude"
+        here = Path(__file__).parent
+        self.path.write_text(f"#!{sys.executable}\n" + (here / "fake_claude.py").read_text())
+        self.path.chmod(0o755)
+        self.set()
+
+    def set(self, **scenario) -> None:
+        scenario["replay"] = str(Path(__file__).parent / "claude_stream.jsonl")
+        self.path.with_name("claude.json").write_text(json.dumps(scenario))
+
+    def log(self) -> list[dict]:
+        log = self.path.with_name("claude.log")
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def runs(self) -> list[dict]:
+        """One entry per time the app started it: its args, env, cwd and the system-prompt file's text."""
+        return [entry for entry in self.log() if "started" in entry]
+
+    def got(self) -> list[dict]:
+        """Every message the app sent it on stdin."""
+        return [entry["got"] for entry in self.log() if "got" in entry]
+
+
+@pytest.fixture
+def claude(tmp_path) -> FakeClaude:
+    return FakeClaude(tmp_path / "claude-bin")
+
+
 @pytest.fixture
 def mac(tmp_path) -> FakeMac:
     return FakeMac(tmp_path / "Trash")
@@ -272,9 +307,9 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers):
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude):
     """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac, speech engines and speaker-label
-    helper). `start.stop()` stops it."""
+    helper and `claude`). `start.stop()` stops it."""
     running = []
 
     def download(url: str) -> bytes:
@@ -287,7 +322,8 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, sp
         port = _free_port()
         app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
                          speech=lambda: (speech.main, speech.fallback),
-                         speakers_slot=lambda: (speakers.main, speakers.fallback))
+                         speakers_slot=lambda: (speakers.main, speakers.fallback),
+                         claude=str(claude.path))
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()
