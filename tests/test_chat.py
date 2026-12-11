@@ -20,11 +20,13 @@ def steps():
 
 
 @pytest.fixture
-def done(opened):
-    """An Episode whose Transcript is done: "Welcome back." (Speaker 1 at 0 s), "Today we talk." (Speaker 2 at 2.5 s)."""
+def done(opened, claude):
+    """An Episode whose Transcript is done: "Welcome back." (Speaker 1 at 0 s), "Today we talk." (Speaker 2 at 2.5 s).
+    `claude` then forgets its runs so far (the Speaker-names guess, which found no names)."""
     app, client = opened
     add(client, ID)
     wait_for(lambda: status(client, ID)["status"] == "ready")
+    claude.forget()
     return app, client
 
 

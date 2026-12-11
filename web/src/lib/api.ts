@@ -197,3 +197,17 @@ export async function letGoKept(id: string, kept: string): Promise<boolean> {
   const response = await fetch(`${keptUrl(id)}/${encodeURIComponent(kept)}`, { method: 'DELETE' }).catch(() => null)
   return !!response?.ok
 }
+
+/** Name the Speakers (Looks right sends no names; a saved Edit sends them all). The same name twice merges them.
+ * Every name is then confirmed. Null if it didn't work. */
+export async function nameSpeakers(
+  id: string,
+  names: Record<string, string>,
+): Promise<{ id: string; name: string | null; role: string | null; confirmed: boolean }[] | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/speakers`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ names }),
+  }).catch(() => null)
+  return response?.ok ? (await response.json()).speakers : null
+}

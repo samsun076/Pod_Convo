@@ -8,6 +8,8 @@ sentences, so neither is a good line. Every word keeps its own time.
 import re
 from bisect import bisect_right
 
+from pod_convo import links
+
 PARAGRAPH_PAUSE = 1.0  # seconds of quiet after a sentence end that starts a new paragraph
 # Tuned on a real 1 h interview: fast talk rarely pauses 1 s (8 paragraphs, one 21 min long). So once a
 # paragraph has run LONG_PARAGRAPH s, a SHORT_PAUSE after a sentence end is enough (~35 s paragraphs, max ~80 s).
@@ -259,10 +261,7 @@ def build(raw: dict, labels: dict | None = None) -> dict:
 
 def markdown(transcript: dict, video_id: str, title: str) -> str:
     """transcript.md, the people-readable twin. Each turn starts **Name**; each paragraph links to its second."""
-    names = {
-        speaker["id"]: speaker["name"] or f"Speaker {number}"
-        for number, speaker in enumerate(transcript["speakers"], start=1)
-    }
+    names = links.speaker_names(transcript)
     out = [f"# {title}", ""]
     speaker = None
     for line in transcript["lines"]:

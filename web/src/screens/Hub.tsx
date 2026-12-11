@@ -1,19 +1,28 @@
-import { ArrowLeft, Bookmark, Check, RotateCw, TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Bookmark, Check, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
 import { ChatPane } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Progress } from '@/components/Progress'
 import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
-import { cancelEpisode, getEpisode, retryEpisode, thumbnailUrl, type Episode, type YouTubeInfo } from '@/lib/api'
+import { Input } from '@/components/ui/input'
+import {
+  cancelEpisode,
+  getEpisode,
+  nameSpeakers,
+  retryEpisode,
+  thumbnailUrl,
+  type Episode,
+  type YouTubeInfo,
+} from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
 import { about, day, estimate, length, STEPS, statusText } from '@/lib/format'
 import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
 import { openHome } from '@/lib/route'
-import { currentLine, speakerName, useTranscript, type Transcript } from '@/lib/transcript'
+import { currentLine, speakerName, unnamed, useTranscript, type Speaker, type Transcript } from '@/lib/transcript'
 import { cn } from '@/lib/utils'
 
 const TABS = ['Summary', 'Transcript', 'Kept'] as const
@@ -28,7 +37,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const [youtube, setYouTube] = useState<YouTubeInfo | null>(null)
   const [tab, setTab] = useState<Tab>('Summary')
   const player = usePlayer(id)
-  const transcript = useTranscript(episode)
+  const [transcript, reloadTranscript] = useTranscript(episode)
+  const [editing, setEditing] = useState(false)
   const divider = useDivider()
   const kept = useKept(id)
   const count = kept.all.length
@@ -102,11 +112,39 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
             <>
               <div className="shrink-0 px-ehead-x pt-ehead-top">
                 <h1 className="font-display text-ehead">{episode.title}</h1>
-                <div className="mt-ehead-meta text-ehead-meta text-muted-foreground">
-                  {[episode.show, youtube?.upload_date && day(youtube.upload_date), length(episode.duration)]
-                    .filter(Boolean)
-                    .join(' · ')}
+                <div className="mt-ehead-meta flex flex-wrap items-center gap-note-gap text-ehead-meta text-muted-foreground">
+                  <span>
+                    {[episode.show, youtube?.upload_date && day(youtube.upload_date), length(episode.duration)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {transcript.done && transcript.speakers.length > 0 && (
+                    <>
+                      <span aria-hidden>·</span>
+                      {transcript.speakers.map((speaker) => (
+                        <SpeakerMark key={speaker.id} transcript={transcript} id={speaker.id} />
+                      ))}
+                      <button
+                        aria-label="Edit Speaker names"
+                        onClick={() => setEditing(true)}
+                        className="inline-flex items-center gap-meta-gap text-meta font-medium text-primary"
+                      >
+                        <Pencil aria-hidden className="size-icon-sm" />
+                        Edit
+                      </button>
+                    </>
+                  )}
                 </div>
+                {editing && (
+                  <SpeakerEditor
+                    id={id}
+                    speakers={transcript.speakers}
+                    onDone={() => {
+                      setEditing(false)
+                      reloadTranscript()
+                    }}
+                  />
+                )}
                 {episode.warning && <div className="mt-ehead-meta text-meta text-amber">{episode.warning}</div>}
               </div>
               <div role="tablist" className="flex shrink-0 gap-tabs-gap px-tabs-x pt-tabs-top pb-tabs-bottom">
@@ -139,7 +177,20 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
               </div>
               <div role="tabpanel" aria-label={tab} className="min-h-0 flex-1 overflow-auto px-pane-x pt-pane-top pb-pane-bottom">
                 {tab === 'Summary' && <SummaryTab episode={episode} youtube={youtube} player={player} onChange={setEpisode} />}
-                {tab === 'Transcript' && <TranscriptTab episode={episode} transcript={transcript} player={player} />}
+                {tab === 'Transcript' && (
+                  <TranscriptTab
+                    episode={episode}
+                    transcript={transcript}
+                    player={player}
+                    bar={
+                      <NamesBar
+                        transcript={transcript}
+                        onConfirm={() => nameSpeakers(id, {}).then(reloadTranscript)}
+                        onEdit={() => setEditing(true)}
+                      />
+                    }
+                  />
+                )}
                 {tab === 'Kept' && <KeptTab kept={kept} player={player} />}
               </div>
             </>
@@ -295,7 +346,17 @@ function Steps({ episode }: { episode: Episode }) {
 }
 
 /** Paragraphs with Speaker and start time; click a time to jump there. The playing one is bright. */
-function TranscriptTab({ episode, transcript, player }: { episode: Episode; transcript: Transcript; player: Player }) {
+function TranscriptTab({
+  episode,
+  transcript,
+  player,
+  bar,
+}: {
+  episode: Episode
+  transcript: Transcript
+  player: Player
+  bar: ReactNode
+}) {
   const playing = currentLine(transcript.lines, player.time)
   const paragraphs = useRef<(HTMLElement | null)[]>([])
   const { jumped } = player
@@ -309,6 +370,7 @@ function TranscriptTab({ episode, transcript, player }: { episode: Episode; tran
   }
   return (
     <div className="pl-step-x">
+      {bar}
       {transcript.lines.map((line, i) => (
         <article
           key={`${line.start}-${i}`}
@@ -341,7 +403,7 @@ function TranscriptTab({ episode, transcript, player }: { episode: Episode; tran
 
 function SpeakerMark({ transcript, id }: { transcript: Transcript; id: string }) {
   const name = speakerName(transcript.speakers, id)
-  const number = transcript.speakers.findIndex((s) => s.id === id) + 1
+  const number = unnamed(transcript.speakers, id).replace('Speaker ', '')
   return (
     <span className="inline-flex h-speaker-height items-center gap-1.5 rounded-pill bg-card2 pr-speaker-right pl-speaker-left text-meta font-medium">
       <i aria-hidden className="grid size-avatar place-items-center rounded-pill bg-speaker text-avatar font-bold text-primary-foreground not-italic">
@@ -349,6 +411,76 @@ function SpeakerMark({ transcript, id }: { transcript: Transcript; id: string })
       </i>
       {name}
     </span>
+  )
+}
+
+/** "Speaker names guessed by AI: Dwarkesh (host) · Paul (guest)" with Looks right / Edit (spec §6.5). Shown while the
+ * AI named someone and the user hasn't said the names are right yet. */
+function NamesBar({ transcript, onConfirm, onEdit }: { transcript: Transcript; onConfirm: () => void; onEdit: () => void }) {
+  const { speakers } = transcript
+  if (!transcript.done || !speakers.some((s) => s.name) || speakers.every((s) => s.confirmed)) return null
+  const guessed = speakers
+    .map((s) => speakerName(speakers, s.id) + (s.name && s.role ? ` (${s.role})` : ''))
+    .join(' · ')
+  return (
+    <div
+      role="status"
+      aria-label="Speaker names"
+      className="mb-para flex flex-wrap items-center gap-note-gap rounded-lg bg-soft px-step-x py-step-y text-meta"
+    >
+      <Sparkles aria-hidden className="size-icon-sm shrink-0 text-primary" />
+      <span className="min-w-0 flex-1">
+        <span className="text-muted-foreground">Speaker names guessed by AI: </span>
+        {guessed}
+      </span>
+      <Button size="sm" onClick={onConfirm} className="h-small-button-height px-small-button-x">
+        Looks right
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onEdit} className="h-small-button-height px-small-button-x">
+        Edit
+      </Button>
+    </div>
+  )
+}
+
+/** Name each Speaker. Giving two the same name merges them into one. Empty: back to "Speaker N". */
+function SpeakerEditor({ id, speakers, onDone }: { id: string; speakers: Speaker[]; onDone: () => void }) {
+  const [names, setNames] = useState(() => Object.fromEntries(speakers.map((s) => [s.id, s.name ?? ''])))
+  const [saving, setSaving] = useState(false)
+  return (
+    <form
+      aria-label="Edit Speaker names"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setSaving(true)
+        nameSpeakers(id, names).then(() => {
+          setSaving(false)
+          onDone()
+        })
+      }}
+      className="mt-ehead-meta flex flex-col gap-note-gap rounded-lg bg-soft px-step-x py-step-y"
+    >
+      {speakers.map((speaker) => (
+        <label key={speaker.id} className="flex items-center gap-note-gap text-meta">
+          <span className="w-speaker-label shrink-0 text-muted-foreground">{unnamed(speakers, speaker.id)}</span>
+          <Input
+            value={names[speaker.id] ?? ''}
+            placeholder={unnamed(speakers, speaker.id)}
+            onChange={(event) => setNames({ ...names, [speaker.id]: event.target.value })}
+            className="h-small-button-height"
+          />
+        </label>
+      ))}
+      <div className="flex items-center gap-note-gap">
+        <Button type="submit" size="sm" disabled={saving} className="h-small-button-height px-small-button-x">
+          Save
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDone} className="h-small-button-height px-small-button-x">
+          Cancel
+        </Button>
+        <span className="text-meta text-muted-foreground">Give two Speakers the same name to merge them.</span>
+      </div>
+    </form>
   )
 }
 

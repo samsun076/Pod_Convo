@@ -1,6 +1,7 @@
 /** The Transcript as the Hub reads it (GET /api/episodes/{id}/transcript, see docs/api.md). */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Episode } from './api'
+import { onLive } from './live'
 
 export type Speaker = { id: string; name: string | null; role: string | null; confirmed: boolean }
 export type Line = { speaker: string; start: number; end: number; text: string }
@@ -13,27 +14,40 @@ export async function getTranscript(id: string): Promise<Transcript> {
   return response?.ok ? response.json() : NONE
 }
 
-/** The Transcript, fetched again while it is still being made (each time the Episode's progress moves). */
-export function useTranscript(episode: Episode | null | undefined): Transcript {
+/** The Transcript, fetched again while it is still being made (each time the Episode's progress moves), and when
+ * its Speaker names change (a `speakers` event, or `reload()`). */
+export function useTranscript(episode: Episode | null | undefined): [Transcript, () => void] {
   const [transcript, setTranscript] = useState(NONE)
+  const [asked, setAsked] = useState(0) // bumped to fetch it again even once done
+  const fetched = useRef(-1)
   const id = episode?.id
   const changed = episode ? `${episode.status}·${episode.step}·${episode.progress}·${episode.steps_done.length}` : ''
   const done = transcript.done
+  const reload = useCallback(() => setAsked((n) => n + 1), [])
   useEffect(() => {
-    if (!id || done) return
+    if (!id) return
+    return onLive<{ episode: string }>('speakers', (event) => event.episode === id && reload())
+  }, [id, reload])
+  useEffect(() => {
+    if (!id || (done && fetched.current === asked)) return
+    fetched.current = asked
     let gone = false
     getTranscript(id).then((got) => !gone && setTranscript(got))
     return () => {
       gone = true
     }
-  }, [id, changed, done])
-  return transcript
+  }, [id, changed, done, asked])
+  return [transcript, reload]
 }
 
-/** "Speaker 1", "Speaker 2"… until a name arrives. */
+/** "Speaker 2" for S2 until a name arrives (the number never changes when another Speaker is merged away). */
+export function unnamed(speakers: Speaker[], id: string): string {
+  const number = /^S(\d+)$/.exec(id)?.[1]
+  return `Speaker ${number ?? speakers.findIndex((s) => s.id === id) + 1}`
+}
+
 export function speakerName(speakers: Speaker[], id: string): string {
-  const index = speakers.findIndex((s) => s.id === id)
-  return speakers[index]?.name || `Speaker ${index + 1}`
+  return speakers.find((s) => s.id === id)?.name || unnamed(speakers, id)
 }
 
 /** The paragraph playing at `time`: the last one that started by then. */

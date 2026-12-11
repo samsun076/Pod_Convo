@@ -41,7 +41,8 @@ def system_prompt(episode: dict, transcript: dict) -> str:
         f"Episode: {episode['title']}",
         f"Show: {episode['show']}",
         *([f"Published: {date[:4]}-{date[4:6]}-{date[6:8]}"] if len(date) == 8 else []),
-        f"Speakers: {', '.join(names.values())}",
+        f"Speakers: {', '.join(_with_role(s, names) for s in transcript['speakers'])}",
+        "(Speaker names may change during a Chat, when the user renames someone. The names here are the current ones.)",
         "",
         "How to answer:",
         "- Answer from the Transcript only. If it doesn't cover the question, say so plainly.",
@@ -54,6 +55,11 @@ def system_prompt(episode: dict, transcript: dict) -> str:
     ]
     out += [f"[{links.clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
     return "\n".join(out) + "\n"
+
+
+def _with_role(speaker: dict, names: dict[str, str]) -> str:
+    """"Paul Christiano (guest)", or just "Speaker 3"."""
+    return names[speaker["id"]] + (f" ({speaker['role']})" if speaker.get("role") else "")
 
 
 def _name(question: str) -> str:
@@ -108,6 +114,7 @@ class _Open:
         self.pending = 0  # questions asked and not yet answered
         self.queued: list[str] = []  # asked while an answer was being written; saved when their turn comes
         self.helper: claude.Helper | None = None
+        self.names: dict[str, str] = {}  # the Speaker names in the helper's system prompt
         self.draft: dict | None = None  # {status, text} while answering
 
 
@@ -209,6 +216,17 @@ class Chats:
         names = self._names(folder)
         (folder / "kept.md").write_text(kept_markdown(kept, episode, names))
         self._events.publish("kept", {"episode": episode["id"], "kept": [_shown(k, names) for k in reversed(kept)]})
+
+    def names_changed(self, id: str) -> None:
+        """Speaker names changed: kept.md is rewritten, and the web app gets the Kept answers and Chats with the new
+        names. (Chat twins hold no Speaker names, so they stay. An open Chat's helper sees the new names from its
+        next question.)"""
+        with self._writing:
+            folder, episode = self._episode(id)
+            if (folder / "kept.json").exists():
+                self._save_kept(folder, self._kept(folder), episode)
+        for chat in self.all(id):
+            self._events.publish("chat", {"episode": id, "chat": chat})
 
     def _names(self, folder: Path) -> dict[str, str]:
         """Speaker id → name as it is now (a rename changes only transcript.json). Read again only when it changes."""
@@ -318,9 +336,14 @@ class Chats:
             self._events.publish("chat_draft", {"episode": id, "chat": chat_id} | state.draft)
 
         def ask(resume: bool = True) -> claude.Reply:
+            names = self._names(self._episode(id)[0])
+            if state.helper and state.helper.alive() and state.names != names:
+                state.helper.close()  # Speakers were renamed: carry on in a helper whose Transcript has the new names
+                state.helper = None
             if not state.helper or not state.helper.alive():
                 show("Opening Claude…")
                 state.helper = self._start_helper(id, chat_id, resume)
+                state.names = names
             show("Reading the Transcript…")
             return state.helper.ask(text, lambda said: show("Writing…", links.draft(said)))
 

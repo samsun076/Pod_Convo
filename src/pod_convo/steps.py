@@ -1,4 +1,4 @@
-"""The steps of the line. A later ticket adds Write the Summary."""
+"""The steps of the line. A later ticket adds Write the Summary (after GuessNames)."""
 
 import json
 import time
@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from pod_convo import claude, names
 from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed
 from pod_convo.speakers import HelperDownloadFailed
 from pod_convo.speech import Engine, EngineFailed, EngineStopped
@@ -187,3 +188,47 @@ def _write(path: Path, text: str) -> None:
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(text)
     temp.replace(path)
+
+
+NAMES_SECONDS = 3 * 60  # longest the names job may take; after that, names stay "Speaker N"
+
+
+class GuessNames(Step):
+    """6.5 Speaker names, behind the scenes between Find who is speaking and the Summary: one AI job (the user's
+    `claude`, same clean room as a Chat) guesses each Speaker's name and role. It never fails the Episode: with no AI,
+    or a reply it can't read, names stay "Speaker 1", "Speaker 2"… and the user can still name them with Edit.
+    `changed(id)` runs when it named someone."""
+
+    id = "names"
+
+    def __init__(self, cli: Callable[[], str | None], room: Path, changed: Callable[[str], None]) -> None:
+        self._cli, self._room, self._changed = cli, room, changed
+
+    def run(self, job: Job) -> None:
+        transcript = json.loads((job.folder / "transcript.json").read_text())
+        cli = self._cli()
+        if not cli or _named_by_user(transcript):
+            return
+        try:
+            reply = claude.ask_once(cli, self._room, names.INSTRUCTIONS, names.question(job.episode, transcript),
+                                    job.cancelled, NAMES_SECONDS)
+        except claude.HelperFailed:
+            return
+        job.stop_if_cancelled()
+        guess = {} if reply.error or reply.stopped else names.guessed(reply.text, transcript)
+        if not any(found["name"] for found in guess.values()):
+            return
+
+        def apply(now: dict) -> dict | None:
+            if _named_by_user(now):  # the user named them while the AI was guessing: theirs win
+                return None
+            return names.renamed(now, {id: g["name"] for id, g in guess.items()},
+                                 {id: g["role"] for id, g in guess.items()})
+
+        if names.change(job.folder, job.episode, apply):
+            job.episode.setdefault("models", {})["speaker_names"] = "claude"
+            self._changed(job.episode["id"])
+
+
+def _named_by_user(transcript: dict) -> bool:
+    return any(speaker.get("confirmed") for speaker in transcript["speakers"])

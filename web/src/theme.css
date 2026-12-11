@@ -290,6 +290,7 @@
   --spacing-speaker-height: 24px;
   --spacing-speaker-right: 9px;
   --spacing-speaker-left: 3px;
+  --spacing-speaker-label: 76px; /* "Speaker 2" before its name box in Edit */
   --spacing-section-gap: 22px;
   --spacing-label-top: 16px;
   --spacing-label-bottom: 8px;
