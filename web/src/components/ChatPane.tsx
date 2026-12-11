@@ -1,7 +1,7 @@
-import { ArrowUp, Bot, Check, Lock, Square, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowUp, Bookmark, Bot, Check, Copy, Lock, RotateCw, Square, TriangleAlert } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Answer } from '@/components/Answer'
 import { ErrorDetails } from '@/components/ErrorDetails'
-import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
@@ -11,16 +11,19 @@ import {
   stopChat,
   type Chat,
   type ChatMessage,
+  type TimeLink,
 } from '@/lib/api'
+import { clock } from '@/lib/format'
+import type { Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import type { Player } from '@/lib/player'
+import { cn } from '@/lib/utils'
 
 const AI_NAMES: Record<string, string> = { claude: 'Claude' }
-/** [hh:mm:ss], [h:mm:ss] or [mm:ss] in an answer: a moment in the Episode. A range ([a–b]) plays from its start. */
 const RECHECK_MS = 3000 // after Sign in: how often to look again
 const RECHECK_FOR_MS = 10 * 60 * 1000 // …and for how long
 const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and Claude still going this long: offer Force stop
-const TIME = /\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?:\s*[–-]\s*[\d:]+)?\]/g
+const COPIED_MS = 1500 // how long Copy shows its tick
 
 type ChatEvent = { episode: string; chat: Chat }
 type DraftEvent = { episode: string; chat: string; status: string; text: string }
@@ -29,7 +32,7 @@ type DraftEvent = { episode: string; chat: string; status: string; text: string 
  * The Chat side of the Hub (spec §9 Chat): the newest Chat about this Episode, or an empty one.
  * Locked until the Transcript is done. Answers stream in live.
  */
-export function ChatPane({ id, open, player }: { id: string; open: boolean; player: Player }) {
+export function ChatPane({ id, open, player, kept }: { id: string; open: boolean; player: Player; kept: Kept }) {
   const [chat, setChat] = useChat(id, open)
   const [text, setText] = useState('')
   const [unsent, setUnsent] = useState(false)
@@ -51,17 +54,17 @@ export function ChatPane({ id, open, player }: { id: string; open: boolean; play
 
   if (!open) return <ChatLocked />
 
-  const send = async () => {
-    const question = text.trim()
+  /** Ask `question`: what is in the box, or (Retry) a question asked before. */
+  const send = async (question = text.trim(), fromBox = true) => {
     if (!question) return
     // Send is never disabled, but nothing goes to a signed-out Claude: the text stays in the box.
     if (signIn.signedIn === false && (await check()) === false) return
     signIn.sent()
-    setText('')
+    if (fromBox) setText('')
     setUnsent(false)
     const got = await askChat(id, question, chat?.id)
     if (!got) {
-      setText(question) // never lose what the user typed
+      if (fromBox) setText(question) // never lose what the user typed
       setUnsent(true)
       return
     }
@@ -100,7 +103,20 @@ export function ChatPane({ id, open, player }: { id: string; open: boolean; play
               {signInNote}
             </div>
           ) : (
-            messages?.map((message, i) => <Message key={i} message={message} player={player} />)
+            messages?.map((message, i) => (
+              <Message
+                key={i}
+                message={message}
+                player={player}
+                kept={kept.of(chat.id, i)}
+                onKeep={() => void kept.keep(chat.id, i)}
+                onLetGo={(keptId) => void kept.letGo(keptId)}
+                onRetry={() => {
+                  const question = chat.messages.slice(0, i).findLast((m) => m.role === 'user')
+                  if (question) void send(question.text, false)
+                }}
+              />
+            ))
           )}
           {chat?.answering && (
             <div aria-live="polite">
@@ -277,7 +293,21 @@ function ChatHeader({ name, ai }: { name: string; ai?: string }) {
   )
 }
 
-function Message({ message, player }: { message: ChatMessage; player: Player }) {
+function Message({
+  message,
+  player,
+  kept,
+  onKeep,
+  onLetGo,
+  onRetry,
+}: {
+  message: ChatMessage
+  player: Player
+  kept?: { id: string }
+  onKeep: () => void
+  onLetGo: (kept: string) => void
+  onRetry: () => void
+}) {
   if (message.role === 'user') {
     return (
       <div className="mb-bubble-bottom flex justify-end">
@@ -303,40 +333,75 @@ function Message({ message, player }: { message: ChatMessage; player: Player }) 
     )
   }
   return (
-    <div className="mb-answer-bottom">
-      <Answer text={message.text} player={player} />
-      {message.stopped && <p className="text-meta text-muted-foreground">Stopped.</p>}
+    <div>
+      <Answer text={message.text} links={message.links} player={player} />
+      {message.stopped && <p className="mb-answer-para text-meta text-muted-foreground">Stopped.</p>}
+      {!!message.moments?.length && <Moments moments={message.moments} player={player} />}
+      <div className="mb-answer-bottom flex items-center gap-acts-gap text-muted-foreground">
+        <button
+          aria-pressed={!!kept}
+          onClick={() => (kept ? onLetGo(kept.id) : onKeep())}
+          className={cn(
+            'inline-flex h-small-button-height items-center gap-keep-gap rounded-pill px-small-button-x text-keep font-medium',
+            kept ? 'bg-soft text-primary' : 'text-foreground shadow-keep',
+          )}
+        >
+          <Bookmark aria-hidden className={cn('size-keep-icon', kept && 'fill-current')} />
+          {kept ? 'Kept' : 'Keep'}
+        </button>
+        <CopyButton text={message.text} />
+        <button
+          aria-label="Retry"
+          title="Ask again"
+          onClick={onRetry}
+          className="grid size-small-button-height place-items-center rounded-lg hover:bg-card2 hover:text-foreground"
+        >
+          <RotateCw aria-hidden className="size-icon-sm" />
+        </button>
+      </div>
     </div>
   )
 }
 
-/** An answer: no bubble, reads like a clean document; its [hh:mm:ss] times are ▶ chips. */
-function Answer({ text, player }: { text: string; player: Player }) {
-  return (
-    <div className="text-read">
-      {text
-        .split(/\n{2,}/)
-        .filter((paragraph) => paragraph.trim())
-        .map((paragraph, i) => (
-          <p key={i} className="mb-answer-para whitespace-pre-line">
-            {withChips(paragraph, player)}
-          </p>
-        ))}
-    </div>
-  )
-}
-
-function withChips(text: string, player: Player): ReactNode[] {
-  const out: ReactNode[] = []
-  let last = 0
-  for (const match of text.matchAll(TIME)) {
-    const [, h, m, s] = match
-    out.push(text.slice(last, match.index))
-    out.push(<TimeChip key={match.index} seconds={Number(h ?? 0) * 3600 + Number(m) * 60 + Number(s)} player={player} />)
-    last = match.index + match[0].length
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    await navigator.clipboard?.writeText(text).catch(() => null)
+    setCopied(true)
+    setTimeout(() => setCopied(false), COPIED_MS)
   }
-  out.push(text.slice(last))
-  return out
+  return (
+    <button
+      aria-label="Copy"
+      title={copied ? 'Copied' : 'Copy'}
+      onClick={() => void copy()}
+      className="grid size-small-button-height place-items-center rounded-lg hover:bg-card2 hover:text-foreground"
+    >
+      {copied ? <Check aria-hidden className="size-icon-sm text-green" /> : <Copy aria-hidden className="size-icon-sm" />}
+    </button>
+  )
+}
+
+/** 2–4 moment cards under an answer: Speaker, time and a short quote. A click plays the moment. */
+function Moments({ moments, player }: { moments: TimeLink[]; player: Player }) {
+  return (
+    <ul aria-label="Moments" className="mb-moments-bottom grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-moment-min),1fr))] gap-moments-gap">
+      {moments.map((moment) => (
+        <li key={moment.time}>
+          <button
+            onClick={() => player.seek(moment.time)}
+            className="size-full rounded-md px-moment-x py-moment-y text-left text-moment shadow-hairline hover:shadow-accent-ring"
+          >
+            <span className="mb-moment-head flex items-center gap-moment-head-gap text-moment-head text-muted-foreground">
+              <b className="font-semibold text-foreground">{moment.speaker}</b>
+              <span className="font-mono">{clock(moment.time)}</span>
+            </span>
+            <span className="line-clamp-2 text-foreground">“{moment.quote}”</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** Chat isn't open yet (spec §9: locked while the Transcript is being made). */

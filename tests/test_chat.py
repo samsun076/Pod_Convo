@@ -92,6 +92,7 @@ def test_the_whole_transcript_with_speaker_names_and_times_goes_in_the_system_pr
     prompt = claude.runs()[0]["prompt"]
     assert "Databricks CEO: AGI Is Already Here" in prompt
     assert "[00:00:00] Speaker 1: Welcome back.\n[00:00:02] Speaker 2: Today we talk." in prompt
+    assert "Moments:" in prompt  # the AI is asked for its 2–4 best moments, each with a quote to check
 
 
 def test_chat_is_locked_until_the_transcript_is_done(opened, speech):

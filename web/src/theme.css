@@ -193,6 +193,16 @@
   --text-chat-status: 12.5px; /* the quiet one-line status while answering */
   --text-chat-foot: 11.5px; /* the line under the Ask box */
   --text-avatar: 9.5px;
+  --text-tab-count: 11px; /* the count on the Kept tab */
+  --text-keep: 12.5px; /* Keep under an answer */
+  --text-moment: 12px; /* moment cards under an answer */
+  --text-moment--line-height: 1.4;
+  --text-moment-head: 11.5px;
+  --text-tip: 12.5px; /* the box a ▶ chip shows on hover */
+  --text-tip--line-height: 1.45;
+  --text-kept-q: 13px; /* a Kept answer's question */
+  --text-kept: 14.5px; /* a Kept answer */
+  --text-kept--line-height: 1.62;
   --text-stopped: 26px; /* "Pod_Convo stopped." */
   --text-stopped--letter-spacing: -0.025em;
   --text-stopped--font-weight: 800;
@@ -312,6 +322,26 @@
   --spacing-pulse: 7px; /* the "Working" dot by the tabs */
   --spacing-glow: 520px; /* how far down the thumbnail glow reaches */
   --container-lock: 340px;
+  --spacing-pill: 30px; /* "Kept 2" in the top bar */
+  --spacing-pill-x: 12px;
+  --spacing-acts-gap: 4px; /* Keep · Copy · Retry */
+  --spacing-keep-gap: 5px;
+  --spacing-keep-icon: 13px;
+  --spacing-moments-gap: 8px;
+  --spacing-moments-bottom: 12px;
+  --spacing-moment-min: 150px; /* narrowest moment card */
+  --spacing-moment-x: 11px;
+  --spacing-moment-y: 9px;
+  --spacing-moment-head: 4px;
+  --spacing-moment-head-gap: 6px;
+  --spacing-tip: 10px;
+  --spacing-tip-width: 280px;
+  --spacing-tip-edge: 8px; /* how far the hover box keeps from the chip and the window's edges */
+  --spacing-kept-gap: 12px;
+  --spacing-kept-x: 16px;
+  --spacing-kept-y: 14px;
+  --spacing-kept-q: 6px;
+  --spacing-kept-meta: 8px;
   /* the Stopped page */
   --spacing-stopped-icon: 56px;
   --spacing-stopped-note: 6px;
@@ -330,6 +360,10 @@
   --blur-glass: 30px;
   --blur-glow: 90px;
   --shadow-ask: 0 0 0 1px var(--line2);
+  --shadow-hairline: 0 0 0 1px var(--line); /* moment cards, Kept answers */
+  --shadow-accent-ring: 0 0 0 1px var(--accent); /* a moment card on hover */
+  --shadow-keep: inset 0 0 0 1px var(--line2);
+  --shadow-tip: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
 }
 
 @layer base {
