@@ -20,6 +20,16 @@ export type Episode = {
   waiting_for_ai: AIWait | null
   can_cancel: boolean
   warning: string | null
+  /** When it was pasted (ISO time). */
+  added?: string | null
+  /** When its Hub was last opened (ISO time), or null if never. */
+  opened?: string | null
+  /** When it last became ready (ISO time). */
+  ready_at?: string | null
+  /** The Show on YouTube, if YouTube said. */
+  show_url?: string | null
+  /** Finished while no window was open, and not opened since. */
+  new?: boolean
 }
 
 /** No AI set up, signed out, or at its usage limit (`resets_at`: Unix seconds, if known). */
@@ -84,11 +94,17 @@ export type YouTubeInfo = {
 export async function getEpisode(id: string): Promise<{ episode: Episode; youtube: YouTubeInfo | null } | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}`)
   if (!response.ok) return null
-  const body = await response.json()
+  const body = await response.json().catch(() => null)
+  if (!body?.episode) return null // a bad answer: no Episode
   return { episode: body.episode, youtube: body.youtube ?? null }
 }
 
 export const thumbnailUrl = (id: string) => `/api/episodes/${encodeURIComponent(id)}/thumbnail.jpg`
+
+/** The Hub was opened: the server notes when (Home's Pick up, "Opened today", New). */
+export async function markOpened(id: string): Promise<void> {
+  await fetch(`/api/episodes/${encodeURIComponent(id)}/opened`, { method: 'POST' }).catch(() => null)
+}
 
 export async function retryEpisode(id: string): Promise<Episode | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/retry`, { method: 'POST' })

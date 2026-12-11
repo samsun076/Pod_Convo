@@ -90,3 +90,20 @@ export function resetTime(seconds: number, now = new Date()): string {
   if (when.toDateString() === now.toDateString()) return time
   return `${time} on ${when.toLocaleDateString('en-US', { weekday: 'long' })}`
 }
+
+/** A past day in words, local time: "today", "yesterday", "Monday" (this week), "Nov 21", or "Nov 21, 2025". */
+export function whenDay(iso: string, now = new Date()): string {
+  const when = new Date(iso)
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((midnight(now) - midnight(when)) / 86_400_000)
+  if (days <= 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 7) return when.toLocaleDateString('en-US', { weekday: 'long' })
+  const date = `${MONTHS[when.getMonth()]} ${when.getDate()}`
+  return when.getFullYear() === now.getFullYear() ? date : `${date}, ${when.getFullYear()}`
+}
+
+/** "Opened today", "Opened Nov 21", or "Not opened yet". */
+export function openedText(opened: string | null | undefined): string {
+  return opened ? `Opened ${whenDay(opened)}` : 'Not opened yet'
+}

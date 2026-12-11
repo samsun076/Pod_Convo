@@ -1,4 +1,4 @@
-import { FailedToast } from './components/FailedToast'
+import { EpisodeToast } from './components/EpisodeToast'
 import { ProblemBanner } from './components/ProblemBanner'
 import { useEffect } from 'react'
 import { getSetup } from './lib/api'
@@ -34,7 +34,7 @@ export function App() {
       ) : (
         <Home />
       )}
-      <FailedToast />
+      <EpisodeToast />
     </div>
   )
 }

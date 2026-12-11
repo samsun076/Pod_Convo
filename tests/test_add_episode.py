@@ -16,7 +16,9 @@ def test_pasting_a_video_link_makes_the_episode_folder(opened, episode_folder):
     assert json.loads((folder / "episode.json").read_text())["title"] == "Databricks CEO: AGI Is Already Here"
     assert "# Databricks CEO: AGI Is Already Here" in (folder / "episode.md").read_text()
     assert (folder / "thumbnail.jpg").read_bytes() == b"\xff\xd8 jpeg from https://i.ytimg.com/vi/1bR0gtecoHU/maxresdefault.jpg"
-    assert response.json()["episode"] == {
+    card = response.json()["episode"]
+    assert card.pop("added")  # when it was pasted
+    assert card == {
         "id": "1bR0gtecoHU",
         "title": "Databricks CEO: AGI Is Already Here",
         "show": "All-In Podcast",
@@ -30,6 +32,10 @@ def test_pasting_a_video_link_makes_the_episode_folder(opened, episode_folder):
         "can_cancel": True,
         "warning": None,
         "waiting_for_ai": None,
+        "opened": None,
+        "ready_at": None,
+        "show_url": "https://www.youtube.com/channel/UCESLZhusAkFfsNsApnjF_Cg",
+        "new": False,
     }
 
 

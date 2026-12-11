@@ -116,6 +116,7 @@ class Line:
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._current: str | None = None
+        self._working: dict | None = None  # the current Episode's episode.json, as the line holds it
         self._cancel = threading.Event()
         self._idle = threading.Event()  # set while no Episode is being worked on
         self._idle.set()
@@ -172,10 +173,25 @@ class Line:
                 return None
             folder, episode = found
             episode["steps_done"].remove(step)
+            if not episode.get("ready_at"):  # it was ready; older Episodes didn't say when
+                episode["ready_at"] = episode.get("added") or now()
             episode.update(status="in_line", step=step, error=None, progress=None, line_at=now())
             self._save(folder, episode)
         self.wake()
         return episode
+
+    def opened(self, id: str) -> dict | None:
+        """The user opened the Episode's Hub: note when. None if there is no such Episode."""
+        with self._lock:
+            found = self._library().find(id)
+            if not found:
+                return None
+            folder, episode = found  # as last saved (under this lock), never the dict a step may be changing
+            episode["opened"] = now()
+            if self._current == id and self._working is not None:
+                self._working["opened"] = episode["opened"]  # the line saves that dict whole, so it keeps the time
+            self._save(folder, episode)
+            return episode
 
     def cancel(self, id: str) -> bool:
         """Stop the Episode's work and move its folder to the Trash. False once its Transcript is done."""
@@ -211,7 +227,7 @@ class Line:
                 self._process(*picked)
             finally:
                 with self._lock:
-                    self._current = None
+                    self._current, self._working = None, None
                     self._idle.set()
 
     def _next(self) -> tuple[Path, dict] | None:
@@ -228,7 +244,7 @@ class Line:
             if not waiting:
                 return None
             folder, episode = min(waiting, key=lambda item: item[1].get("line_at") or item[1].get("added", ""))
-            self._current = episode["id"]
+            self._current, self._working = episode["id"], episode
             self._cancel = threading.Event()
             self._idle.clear()
             if self._stopping.is_set():
@@ -280,7 +296,9 @@ class Line:
             step.after_done(job)
             if not self._change(folder, episode, cancelled):
                 return
-        self._change(folder, episode, cancelled, status="ready", step=None, progress=None, note=None)
+        # Finished while no window was open: Home marks it New until it is opened.
+        self._change(folder, episode, cancelled, status="ready", step=None, progress=None, note=None,
+                     ready_at=now(), finished_away=self._events.listeners() == 0)
 
     def _unwait(self) -> None:
         """Every Episode waiting for an AI whose step can run again goes back in line, in its old place."""

@@ -151,3 +151,32 @@ test('the top bar leads back Home', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Home' }))
   expect(await screen.findByRole('article', { name: ready.title })).toBeInTheDocument()
 })
+
+test('opening the Hub tells the server, so Home can say when it was last opened', async () => {
+  const posted: string[] = []
+  const answer = fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posted.push(url)
+    return answer(url, init)
+  })
+  render(<App />)
+  await screen.findByRole('heading', { name: ready.title })
+  expect(posted).toEqual([`/api/episodes/${ready.id}/opened`])
+})
+
+test('an Episode that turns ready while its Hub is open counts as opened again', async () => {
+  episode = working
+  const posted: string[] = []
+  const answer = fetch
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posted.push(url)
+    return answer(url, init)
+  })
+  render(<App />)
+  await screen.findByRole('heading', { name: ready.title })
+  act(() => FakeSource.emit('episode', { ...working, progress: 80 }))
+  act(() => FakeSource.emit('episode', ready))
+  act(() => FakeSource.emit('episode', ready)) // the same ready card again: no new open
+  await act(async () => {})
+  expect(posted).toEqual([`/api/episodes/${ready.id}/opened`, `/api/episodes/${ready.id}/opened`])
+})

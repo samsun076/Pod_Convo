@@ -7,6 +7,11 @@ export type Route =
   | { screen: 'settings' }
   | { screen: 'setup' }
 
+/** Where the app is right now. */
+export function currentRoute(): Route {
+  return read()
+}
+
 function read(): Route {
   if (location.hash === '#/settings') return { screen: 'settings' }
   if (location.hash === '#/setup') return { screen: 'setup' }
