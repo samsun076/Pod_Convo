@@ -71,6 +71,19 @@ def test_names_are_guessed_after_find_who_is_speaking_and_one_it_isnt_sure_of_st
     assert "**Ali Ghodsi** [00:00:00]" in md and "**Speaker 2** [00:00:02]" in md
 
 
+
+def test_the_ai_never_merges_speakers_by_giving_two_the_same_name(opened, claude):
+    _, client = opened
+    claude.set(answer=json.dumps({"speakers": [{"id": "S1", "name": "Ali Ghodsi", "role": "guest"},
+                                               {"id": "S2", "name": "ali ghodsi", "role": "guest"}]}))
+    add(client, ID)
+
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+
+    made = transcript(client)
+    assert [(s["id"], s["name"]) for s in made["speakers"]] == [("S1", "Ali Ghodsi"), ("S2", None)]
+    assert [line["speaker"] for line in made["lines"]] == ["S1", "S2"]
+
 def name(client, names):
     return client.post(f"/api/episodes/{ID}/speakers", json={"names": names})
 
@@ -114,7 +127,8 @@ def test_two_speakers_given_the_same_name_merge_and_kept_answers_follow(opened, 
     assert (folder / "transcript.md").read_text().count("**Ali Ghodsi**") == 1  # one turn now
 
 
-def test_an_open_chat_gets_a_new_name_from_its_next_message(opened, claude):
+def test_an_existing_chat_is_told_of_new_names_at_the_start_of_its_next_message(opened, claude):
+    """`claude --resume` keeps a session's first system prompt, so the change goes in the next message itself."""
     from test_chat import answered, ask
 
     _, client = opened
@@ -127,8 +141,14 @@ def test_an_open_chat_gets_a_new_name_from_its_next_message(opened, claude):
     name(client, {"S2": "Ali Ghodsi"})
     ask(client, "And then?", chat["id"])
     answered(client, count=2)
+    ask(client, "Anything else?", chat["id"])
+    answered(client, count=3)
 
-    first, second = claude.runs()
-    assert "Speaker 2: Today we talk." in first["prompt"]
-    assert "Ali Ghodsi: Today we talk." in second["prompt"]
-    assert second["started"][-2:] == ["--resume", "s-1"]  # the same Chat, carried on
+    first, second, third = [m["message"]["content"] for m in claude.got() if m["type"] == "user"]
+    assert first == "Who talks?"
+    assert second.startswith('(Speaker names changed: "Speaker 2" is now "Ali Ghodsi". ')
+    assert second.endswith("\n\nAnd then?")
+    assert third == "Anything else?"  # told once
+    assert len(claude.runs()) == 1  # the same helper carries on
+    [saved] = client.get(f"/api/episodes/{ID}/chats").json()["chats"]
+    assert saved["messages"][2]["text"] == "And then?"  # the note is for the AI only

@@ -49,18 +49,23 @@ def question(episode: dict, transcript: dict) -> str:
 
 def guessed(reply: str, transcript: dict) -> dict[str, dict]:
     """The AI's reply → `{Speaker id: {name, role}}`. Anything broken or unknown is left out; a name it isn't sure
-    of is None, so that Speaker stays "Speaker N"."""
+    of is None, so that Speaker stays "Speaker N". Only the user may merge Speakers: a name the AI gives twice goes
+    to the first Speaker only, and the other stays "Speaker N" until the user decides."""
     found = re.search(r"\{.*\}", reply or "", re.S)
     try:
         entries = json.loads(found.group(0))["speakers"] if found else []
     except (ValueError, KeyError, TypeError):
         return {}
     ids = {speaker["id"] for speaker in transcript["speakers"]}
-    out = {}
+    out, given = {}, set()
     for entry in entries if isinstance(entries, list) else []:
-        if isinstance(entry, dict) and entry.get("id") in ids:
+        if isinstance(entry, dict) and entry.get("id") in ids and entry["id"] not in out:
             role = entry.get("role") if entry.get("role") in ROLES else None
-            out[entry["id"]] = {"name": clean(entry.get("name")), "role": role}
+            name = clean(entry.get("name"))
+            if name and name.casefold() in given:
+                name = role = None
+            given.add(name.casefold() if name else "")
+            out[entry["id"]] = {"name": name, "role": role}
     return out
 
 

@@ -185,7 +185,11 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                     bar={
                       <NamesBar
                         transcript={transcript}
-                        onConfirm={() => nameSpeakers(id, {}).then(reloadTranscript)}
+                        onConfirm={async () => {
+                          const saved = await nameSpeakers(id, {})
+                          if (saved) reloadTranscript()
+                          return !!saved
+                        }}
                         onEdit={() => setEditing(true)}
                       />
                     }
@@ -416,7 +420,16 @@ function SpeakerMark({ transcript, id }: { transcript: Transcript; id: string })
 
 /** "Speaker names guessed by AI: Dwarkesh (host) · Paul (guest)" with Looks right / Edit (spec §6.5). Shown while the
  * AI named someone and the user hasn't said the names are right yet. */
-function NamesBar({ transcript, onConfirm, onEdit }: { transcript: Transcript; onConfirm: () => void; onEdit: () => void }) {
+function NamesBar({
+  transcript,
+  onConfirm,
+  onEdit,
+}: {
+  transcript: Transcript
+  onConfirm: () => Promise<boolean>
+  onEdit: () => void
+}) {
+  const [failed, setFailed] = useState(false)
   const { speakers } = transcript
   if (!transcript.done || !speakers.some((s) => s.name) || speakers.every((s) => s.confirmed)) return null
   const guessed = speakers
@@ -433,30 +446,43 @@ function NamesBar({ transcript, onConfirm, onEdit }: { transcript: Transcript; o
         <span className="text-muted-foreground">Speaker names guessed by AI: </span>
         {guessed}
       </span>
-      <Button size="sm" onClick={onConfirm} className="h-small-button-height px-small-button-x">
+      <Button
+        size="sm"
+        onClick={async () => setFailed(!(await onConfirm()))}
+        className="h-small-button-height px-small-button-x"
+      >
         Looks right
       </Button>
       <Button size="sm" variant="ghost" onClick={onEdit} className="h-small-button-height px-small-button-x">
         Edit
       </Button>
+      {failed && <SaveFailed />}
     </div>
   )
 }
 
-/** Name each Speaker. Giving two the same name merges them into one. Empty: back to "Speaker N". */
+function SaveFailed() {
+  return <p className="basis-full text-meta text-destructive">Pod_Convo couldn't save the names. Try again.</p>
+}
+
+/** Name each Speaker. Giving two the same name merges them into one. Empty: back to "Speaker N". Only the names the
+ * user changed are sent, so an AI guess that lands while the form is open is kept. */
 function SpeakerEditor({ id, speakers, onDone }: { id: string; speakers: Speaker[]; onDone: () => void }) {
-  const [names, setNames] = useState(() => Object.fromEntries(speakers.map((s) => [s.id, s.name ?? ''])))
+  const [opened] = useState(() => Object.fromEntries(speakers.map((s) => [s.id, s.name ?? ''])))
+  const [names, setNames] = useState(opened)
   const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
   return (
     <form
       aria-label="Edit Speaker names"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault()
         setSaving(true)
-        nameSpeakers(id, names).then(() => {
-          setSaving(false)
-          onDone()
-        })
+        const changed = Object.fromEntries(Object.entries(names).filter(([speaker, name]) => name !== opened[speaker]))
+        const saved = await nameSpeakers(id, changed)
+        setSaving(false)
+        setFailed(!saved)
+        if (saved) onDone()
       }}
       className="mt-ehead-meta flex flex-col gap-note-gap rounded-lg bg-soft px-step-x py-step-y"
     >
@@ -480,6 +506,7 @@ function SpeakerEditor({ id, speakers, onDone }: { id: string; speakers: Speaker
         </Button>
         <span className="text-meta text-muted-foreground">Give two Speakers the same name to merge them.</span>
       </div>
+      {failed && <SaveFailed />}
     </form>
   )
 }

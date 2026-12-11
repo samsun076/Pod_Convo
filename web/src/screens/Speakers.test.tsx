@@ -30,10 +30,12 @@ const lines = [
 ]
 let transcript: Transcript
 let sent: unknown[]
+let failing: boolean
 
 beforeEach(() => {
   transcript = { done: true, speakers: guessed, lines }
   sent = []
+  failing = false
   vi.stubGlobal('YT', FakeYT)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (body: unknown) =>
@@ -42,6 +44,7 @@ beforeEach(() => {
     if (url === `/api/episodes/${episode.id}`) return reply({ episode, youtube: null })
     if (url === `/api/episodes/${episode.id}/transcript`) return reply(transcript)
     if (url === `/api/episodes/${episode.id}/speakers` && init?.method === 'POST') {
+      if (failing) return new Response('{}', { status: 409 })
       const { names } = JSON.parse(String(init.body)) as { names: Record<string, string> }
       sent.push(names)
       const speakers = transcript.speakers.map((s) => ({ ...s, name: names[s.id] ?? s.name, confirmed: true }))
@@ -85,7 +88,7 @@ test('Edit renames a Speaker and the Transcript shows the new name', async () =>
 
   await vi.waitFor(() => expect(screen.getAllByRole('article')[1]).not.toHaveTextContent('Christiano'))
   expect(screen.getAllByRole('article')[1]).toHaveTextContent('Paul')
-  expect(sent).toEqual([{ S1: 'Dwarkesh', S2: 'Paul' }])
+  expect(sent).toEqual([{ S2: 'Paul' }]) // only what the user changed, so a guess landing meanwhile is kept
 })
 
 test('with no AI the names stay Speaker 1, 2 with no bar, and Edit still names them', async () => {
@@ -106,4 +109,21 @@ test('a rename made elsewhere arrives live', async () => {
   await act(async () => FakeSource.emit('speakers', { episode: episode.id, speakers: transcript.speakers }))
 
   await vi.waitFor(() => expect(screen.getAllByRole('article')[0]).toHaveTextContent('Dwarkesh Patel'))
+})
+
+test('a failed Save keeps the form open with an error; a failed Looks right says so too', async () => {
+  failing = true
+  await openTranscript()
+  const bar = await screen.findByRole('status', { name: 'Speaker names' })
+
+  fireEvent.click(within(bar).getByRole('button', { name: 'Looks right' }))
+  expect(await within(bar).findByText("Pod_Convo couldn't save the names. Try again.")).toBeInTheDocument()
+
+  fireEvent.click(within(bar).getByRole('button', { name: 'Edit' }))
+  const form = screen.getByRole('form', { name: 'Edit Speaker names' })
+  fireEvent.change(within(form).getByRole('textbox', { name: 'Speaker 2' }), { target: { value: 'Paul' } })
+  fireEvent.click(within(form).getByRole('button', { name: 'Save' }))
+
+  expect(await within(form).findByText("Pod_Convo couldn't save the names. Try again.")).toBeInTheDocument()
+  expect(within(form).getByRole('textbox', { name: 'Speaker 2' })).toHaveValue('Paul')
 })
