@@ -76,7 +76,7 @@ class MakeTranscript(Step):
 
     def run(self, job: Job) -> None:
         if not self._models_ready():
-            raise WaitForModels(self._models_ready)
+            raise WaitForModels()
         main, fallback = self._engines()
         audio = _audio(job, self._get_audio)
         so_far = job.folder / SO_FAR
@@ -145,7 +145,7 @@ class FindSpeakers(Step):
 
     def run(self, job: Job) -> None:
         if not self._models_ready():
-            raise WaitForModels(self._models_ready)
+            raise WaitForModels()
         main, fallback = self._labellers()
         audio = _audio(job, self._get_audio)
         started = time.monotonic()

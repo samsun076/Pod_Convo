@@ -138,3 +138,35 @@ def test_downloading_models_counts_as_work_so_the_idle_quit_waits(opened, models
     models.finish()
     wait_for(lambda: setup(client)["models"]["state"] == "ready")
     assert app.state.busy() is False
+
+
+@pytest.mark.parametrize("steps", [None])  # the real steps
+def test_every_episode_pasted_meanwhile_waits_for_the_models_then_all_carry_on(opened, models, ytdlp):
+    from conftest import video
+
+    _, client = opened
+    ytdlp.answers["aaaaaaaaaaa"] = video("aaaaaaaaaaa", title="Second Episode")
+    add(client, "1bR0gtecoHU")
+    add(client, "aaaaaaaaaaa")
+    for id in ("1bR0gtecoHU", "aaaaaaaaaaa"):
+        wait_for(lambda: status(client, id)["note"] == "Waiting for models…")
+        assert status(client, id)["status"] == "waiting"
+
+    models.finish()
+    for id in ("1bR0gtecoHU", "aaaaaaaaaaa"):
+        wait_for(lambda: settled(client, id))
+        assert "transcript" in status(client, id)["steps_done"]
+
+
+@pytest.mark.parametrize("steps", [None])  # the real steps
+def test_an_episode_waiting_for_models_that_failed_for_good_is_not_work(opened, models):
+    app, client = opened
+    add(client, "1bR0gtecoHU")
+    wait_for(lambda: status(client, "1bR0gtecoHU")["note"] == "Waiting for models…")
+    assert app.state.busy() is True  # still downloading
+
+    models.error = "No internet"
+    models.finish()
+    wait_for(lambda: setup(client)["models"]["state"] == "failed")
+    assert status(client, "1bR0gtecoHU")["note"] == "Waiting for models…"
+    assert app.state.busy() is False  # fixing it needs the window (Retry)

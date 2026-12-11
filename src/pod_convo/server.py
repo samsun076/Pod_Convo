@@ -27,7 +27,7 @@ from pod_convo.chats import FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, No
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
-from pod_convo.line import Line, Mac, Step
+from pod_convo.line import Line, Mac, Step, waits_for_models
 from pod_convo.mac import Mac as RealMac
 from pod_convo.models import Models
 from pod_convo.speech import Engine
@@ -245,7 +245,7 @@ def create_app(
             GuessNames(ai, names_changed),
             WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments),
         ]
-    line = Line(library, steps, events, mac)
+    line = Line(library, steps, events, mac, models_ready=lambda: models.ready())
 
     def fetch_model(part: str, progress: Callable[[float], None]) -> None:
         """Download one model part (see models.PARTS, and "best"), resuming."""
@@ -310,6 +310,8 @@ def create_app(
         """Something is working: an Episode in line, working or waiting (also for a usage limit to lift: it carries on
         by itself then; not for sign-in or an AI, which need a window), or the models downloading."""
         def works(episode: dict) -> bool:
+            if waits_for_models(episode):  # still downloading (that is work), or failed for good: needs Retry
+                return False
             return episode["status"] in working or (
                 episode["status"] == "waiting_ai" and (episode.get("waiting_for_ai") or {}).get("reason") == "usage_limit")
 
