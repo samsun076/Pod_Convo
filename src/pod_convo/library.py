@@ -49,6 +49,20 @@ def card(episode: dict) -> dict:
     }
 
 
+def youtube_info(episode: dict) -> dict:
+    """The free YouTube info the Hub shows while it works: link, upload date, description, chapters."""
+    date = episode.get("upload_date") or ""
+    return {
+        "url": episode.get("url") or f"https://www.youtube.com/watch?v={episode['id']}",
+        "upload_date": f"{date[:4]}-{date[4:6]}-{date[6:8]}" if len(date) == 8 else None,
+        "description": episode.get("description") or "",
+        "chapters": [
+            {"start": float(c.get("start_time") or 0), "title": c.get("title") or ""}
+            for c in episode.get("chapters") or []
+        ],
+    }
+
+
 class Library:
     def __init__(self, root: Path) -> None:
         self.root = root

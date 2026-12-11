@@ -54,9 +54,21 @@ export async function listEpisodes(): Promise<Episode[]> {
   return response.ok ? (await response.json()).episodes : []
 }
 
-export async function getEpisode(id: string): Promise<Episode | null> {
+/** The free YouTube info saved when the Episode was added (shown in the Hub until the Summary exists). */
+export type YouTubeInfo = {
+  url: string
+  /** "2026-11-17", or null if YouTube didn't say */
+  upload_date: string | null
+  description: string
+  chapters: { start: number; title: string }[]
+}
+
+/** One Episode for its Hub: the card plus its YouTube info. */
+export async function getEpisode(id: string): Promise<{ episode: Episode; youtube: YouTubeInfo | null } | null> {
   const response = await fetch(`/api/episodes/${encodeURIComponent(id)}`)
-  return response.ok ? (await response.json()).episode : null
+  if (!response.ok) return null
+  const body = await response.json()
+  return { episode: body.episode, youtube: body.youtube ?? null }
 }
 
 export const thumbnailUrl = (id: string) => `/api/episodes/${encodeURIComponent(id)}/thumbnail.jpg`

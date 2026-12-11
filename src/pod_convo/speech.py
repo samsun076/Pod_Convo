@@ -48,7 +48,8 @@ class EngineStopped(Exception):
     """The engine was stopped on purpose (Cancel, or the server is stopping)."""
 
 
-# progress(percent 0–100, downloading=True while the model itself is still downloading)
+# progress(percent 0–100, downloading=True while the model itself is still downloading,
+#          segments=[…] the segments heard since the last call, so the Transcript can fill in as it goes)
 Progress = Callable[..., None]
 
 
@@ -118,7 +119,10 @@ class WorkerEngine:
             if "download" in said:
                 progress(said["download"], downloading=True)
             elif "progress" in said:
-                progress(said["progress"])
+                if said.get("segments"):
+                    progress(said["progress"], segments=said["segments"])
+                else:
+                    progress(said["progress"])
         process.wait()
         try:
             if stop.is_set():

@@ -38,6 +38,8 @@
   --pop: #fff;
   --glass: rgba(255, 255, 255, 0.7);
   --sh: 0 0 0 1px var(--line);
+  --speaker: #7a7a85; /* an unnamed Speaker's round mark */
+  --video-bg: #000;
   color-scheme: light;
 }
 
@@ -64,6 +66,8 @@
   --pop: #1a1a1d;
   --glass: rgba(18, 18, 20, 0.72);
   --sh: 0 0 0 1px var(--line);
+  --speaker: #7a7a85;
+  --video-bg: #000;
   color-scheme: dark;
 }
 
@@ -122,6 +126,9 @@
   --color-amber: var(--amber);
   --color-green: var(--green);
   --color-glass: var(--glass);
+  --color-ink: var(--ink); /* the on-state of pill tabs: ink on bg */
+  --color-speaker: var(--speaker);
+  --color-video: var(--video-bg);
 
   /* fonts */
   --font-sans: "Inter", -apple-system, system-ui, sans-serif;
@@ -155,6 +162,29 @@
   --text-error-title--font-weight: 700;
   --text-details: 11.5px; /* raw error text under Show details */
   --text-details--line-height: 1.5;
+  /* the Hub */
+  --text-crumb: 15px; /* Episode title in the top bar */
+  --text-crumb--font-weight: 700;
+  --text-ehead: 21px; /* Episode title under the video */
+  --text-ehead--line-height: 1.15;
+  --text-ehead--letter-spacing: -0.025em;
+  --text-ehead--font-weight: 800;
+  --text-ehead-meta: 12.5px;
+  --text-tab: 13px;
+  --text-section: 17px; /* bold section headings in the Hub panes */
+  --text-section--letter-spacing: -0.02em;
+  --text-section--font-weight: 800;
+  --text-label: 11.5px; /* small upper-case labels ("Chapters") */
+  --text-label--letter-spacing: 0.07em;
+  --text-label--font-weight: 600;
+  --text-who: 12.5px; /* Speaker name over a Transcript paragraph */
+  --text-chip: 11.5px; /* ▶ time chips, mono */
+  --text-chapter: 14px;
+  --text-lock: 18px; /* "Chat opens when…" */
+  --text-lock--font-weight: 800;
+  --text-lock--letter-spacing: -0.025em;
+  --text-ask: 15px; /* the Ask box */
+  --text-avatar: 9.5px;
 
   /* radius */
   --radius-sm: calc(var(--radius) * 0.6);
@@ -162,6 +192,7 @@
   --radius-lg: var(--radius); /* 10px: buttons */
   --radius-xl: 16px; /* panels, cards */
   --radius-pill: 99px;
+  --radius-chip: 5px; /* ▶ time chips */
 
   /* spacing and sizes */
   --spacing: 0.25rem; /* Tailwind's 4px step (p-4 = 16px) */
@@ -208,6 +239,59 @@
   --container-paste: 760px;
   --container-toast: 420px;
   --container-hub: 720px;
+  /* the Hub */
+  --spacing-top: 62px; /* top bar height */
+  --spacing-top-x: 26px;
+  --spacing-crumb-gap: 10px;
+  --spacing-video: 14px; /* around the video */
+  --spacing-ehead-x: 18px;
+  --spacing-ehead-top: 14px;
+  --spacing-ehead-meta: 6px;
+  --spacing-tabs-x: 14px;
+  --spacing-tabs-top: 16px;
+  --spacing-tabs-bottom: 6px;
+  --spacing-tabs-gap: 6px;
+  --spacing-tab-x: 14px;
+  --spacing-tab-y: 7px;
+  --spacing-pane-x: 20px;
+  --spacing-pane-top: 18px;
+  --spacing-pane-bottom: 40px;
+  --spacing-divider: 9px; /* grab width; the visible line is 1px in the middle */
+  --spacing-divider-overlap: -4px;
+  --spacing-para: 18px; /* between Transcript paragraphs */
+  --spacing-who: 4px;
+  --spacing-current-mark: -12px; /* the orange line left of the playing paragraph */
+  --spacing-chip-height: 20px;
+  --spacing-chip-left: 5px;
+  --spacing-chip-right: 7px;
+  --spacing-chip-icon: 9px;
+  --spacing-avatar: 18px;
+  --spacing-speaker-height: 24px;
+  --spacing-speaker-right: 9px;
+  --spacing-speaker-left: 3px;
+  --spacing-section-gap: 22px;
+  --spacing-label-top: 16px;
+  --spacing-label-bottom: 8px;
+  --spacing-chapter-time: 62px;
+  --spacing-chapter-y: 7px;
+  --spacing-chat-head-x: 14px;
+  --spacing-chat-head-y: 10px;
+  --spacing-lock-icon: 46px;
+  --spacing-lock-pad: 30px;
+  --spacing-lock-gap: 10px;
+  --spacing-ask-top: 12px;
+  --spacing-ask-right: 12px;
+  --spacing-ask-bottom: 8px;
+  --spacing-ask-left: 16px;
+  --spacing-ask-line: 26px;
+  --spacing-send: 32px;
+  --spacing-col-x: 26px;
+  --spacing-composer-bottom: 16px;
+  --spacing-spinner: 12px;
+  --spacing-pulse: 7px; /* the "Working" dot by the tabs */
+  --spacing-glow: 520px; /* how far down the thumbnail glow reaches */
+  --container-lock: 340px;
+  --container-col: 700px;
 
   /* effects */
   --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
@@ -215,6 +299,8 @@
   --shadow-toast: 0 12px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
   --shadow-error: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
   --blur-glass: 30px;
+  --blur-glow: 90px;
+  --shadow-ask: 0 0 0 1px var(--line2);
 }
 
 @layer base {

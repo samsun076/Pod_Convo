@@ -52,6 +52,7 @@ class GetAudio(Step):
 COULDNT_TRANSCRIBE = "Pod_Convo couldn't make the Transcript."
 TRY_AGAIN = "Retry. If it fails again, quit and reopen Pod_Convo, then Retry."
 DOWNLOADING = "Downloading the speech model"
+SO_FAR = ".transcript-so-far.json"  # the Transcript while it is being made; gone once transcript.json is written
 
 
 class MakeTranscript(Step):
@@ -68,6 +69,7 @@ class MakeTranscript(Step):
     def run(self, job: Job) -> None:
         main, fallback = self._engines()
         audio = job.folder / job.episode["audio"]
+        so_far = job.folder / SO_FAR
         started = time.monotonic()
         try:
             raw = self._transcribe(main, audio, job)
@@ -81,11 +83,18 @@ class MakeTranscript(Step):
         _write(job.folder / "raw" / "speech-to-text.json", json.dumps(raw, ensure_ascii=False))
         _write(job.folder / "transcript.json", json.dumps(transcript, indent=1, ensure_ascii=False))
         _write(job.folder / "transcript.md", markdown(transcript, job.episode["id"], job.episode["title"]))
+        so_far.unlink(missing_ok=True)
         job.episode.setdefault("models", {})["speech_to_text"] = raw.get("model")
         job.episode.setdefault("timings", {})["transcript"] = round(time.monotonic() - started, 1)
 
     def _transcribe(self, engine: Engine, audio: Path, job: Job) -> dict:
-        def progress(percent: float, downloading: bool = False) -> None:
+        heard: list[dict] = []  # each engine starts over, so the fallback starts a fresh one
+        (job.folder / SO_FAR).unlink(missing_ok=True)
+
+        def progress(percent: float, downloading: bool = False, segments: list | None = None) -> None:
+            if segments:
+                heard.extend(segments)
+                _write(job.folder / SO_FAR, json.dumps(build({"segments": heard}), ensure_ascii=False))
             job.progress(percent, DOWNLOADING if downloading else None)
 
         try:

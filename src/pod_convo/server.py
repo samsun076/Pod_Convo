@@ -1,5 +1,6 @@
 """The local web server: serves the prebuilt web app and the API."""
 
+import json
 import secrets
 import threading
 from collections.abc import Callable
@@ -14,11 +15,11 @@ from pydantic import BaseModel
 from pod_convo import settings
 from pod_convo import speech as speech_slot
 from pod_convo.events import EventBus
-from pod_convo.library import Library, card
+from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
 from pod_convo.speech import Engine
-from pod_convo.steps import GetAudio, MakeTranscript
+from pod_convo.steps import SO_FAR, GetAudio, MakeTranscript
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -135,7 +136,24 @@ def create_app(
         found = library().find(id)
         if not found:
             raise HTTPException(404, "No such Episode")
-        return {"episode": card(found[1])}
+        return {"episode": card(found[1]), "youtube": youtube_info(found[1])}
+
+    @app.get("/api/episodes/{id}/transcript")
+    def transcript(id: str) -> dict:
+        found = library().find(id)
+        if not found:
+            raise HTTPException(404, "No such Episode")
+        folder, episode = found
+        done = "transcript" in episode.get("steps_done", [])
+        made = {"speakers": [], "lines": []}
+        for path in (folder / "transcript.json", folder / SO_FAR):  # the finished one, else what's heard so far
+            try:
+                made = json.loads(path.read_text())
+                break
+            except (OSError, ValueError):
+                continue
+        lines = [{key: line[key] for key in ("speaker", "start", "end", "text")} for line in made["lines"]]
+        return {"done": done, "speakers": made["speakers"], "lines": lines}
 
     @app.post("/api/episodes/{id}/retry")
     def retry(id: str) -> dict:
