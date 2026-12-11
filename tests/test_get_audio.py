@@ -22,7 +22,7 @@ def test_the_audio_is_downloaded_as_opus_without_re_encoding_and_kept(opened, yt
     assert args[args.index("-f") + 1] == "bestaudio[acodec=opus]/bestaudio"
     assert not {"-x", "--extract-audio", "--recode-video"} & set(args)
     episode = episode_json(episode_folder, "1bR0gtecoHU")
-    assert (episode["steps_done"], episode["audio"]) == (["audio"], "audio.webm")
+    assert (episode["steps_done"][0], episode["audio"]) == ("audio", "audio.webm")
     [audio] = episode_folder.glob("*/*/audio.webm")
     assert audio.read_bytes() == b"opus audio"
 

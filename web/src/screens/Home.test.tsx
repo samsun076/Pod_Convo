@@ -16,6 +16,7 @@ const episode = {
   status: 'in_line',
   step: null,
   progress: null,
+  note: null,
   steps_done: [],
   error: null,
   can_cancel: true,

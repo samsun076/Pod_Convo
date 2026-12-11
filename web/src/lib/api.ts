@@ -12,6 +12,8 @@ export type Episode = {
   /** The step it is on, or failed at: audio · transcript · speakers · summary */
   step: string | null
   progress: number | null
+  /** While working: words to show instead of the step's own, e.g. "Downloading the speech model". */
+  note: string | null
   steps_done: string[]
   error: EpisodeError | null
   can_cancel: boolean

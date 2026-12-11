@@ -55,6 +55,7 @@ An **Episode card**:
   "status": "working",
   "step": "audio",
   "progress": 46,
+  "note": null,
   "steps_done": [],
   "error": null,
   "can_cancel": true,
@@ -66,12 +67,21 @@ An **Episode card**:
 - `status`: `in_line` (waiting its turn) · `working` · `waiting` (for internet; carries on by itself) · `failed` · `ready` (every step there is so far is done).
 - `step`: the step it is on, or failed at: `audio` (Get the audio), then later `transcript`, `speakers`, `summary`. `null` before the first step.
 - `progress`: 0–100 while `working`, else `null`.
+- `note`: while `working`, words to show instead of the step's own, else `null`. Today only `"Downloading the speech model"` (first use of a speech-to-text model; `progress` is then the download's %).
 - `steps_done`: the steps finished so far, in order. Saved in `episode.json`, so after a restart the Episode resumes from the next one.
 - `error`: when `failed`, `{ "message": "YouTube blocked the download.", "advice": "Wait a bit, then Retry.", "details": "<raw yt-dlp text>" }`, else `null`.
 - `can_cancel`: `true` until the Transcript is done.
 - `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
 
 Episodes are processed **one at a time, in paste order** (the line). Get the audio downloads `bestaudio[acodec=opus]/bestaudio` with no re-encode into the Episode folder as `audio.<ext>`. If it fails, the app updates yt-dlp and tries once more by itself; only then is the Episode `failed`.
+
+Make the Transcript (`transcript`) runs local speech-to-text (Cohere Transcribe 2 Nano via mlx-audio, `verbatim`; Best = the 2B model, `"transcript_quality": "best"` in `settings.json`). Models download on first use into `<settings folder>/models/`. If the main engine fails, the hidden fallback (mlx-whisper large-v3-turbo) runs silently; only if both fail is the Episode `failed` ("Pod_Convo couldn't make the Transcript."). It writes into the Episode folder:
+- `raw/speech-to-text.json`: the engine's own output (segments with word times).
+- `transcript.json`: `{ "speakers": [ {"id": "S1", "name": null, "role": null, "confirmed": false} ], "lines": [ {"speaker": "S1", "start": 0.0, "end": 21.4, "text": "…", "words": [ {"text": "Welcome", "start": 0.0, "end": 0.4}, … ] }, … ] }`. Built from words; a new line (paragraph) at a sentence end followed by a ≥1 s pause, or a ≥0.3 s pause once the paragraph is 30 s long. One Speaker until Find who is speaking runs.
+- `transcript.md`: the readable twin; each paragraph starts with a link `[hh:mm:ss](https://www.youtube.com/watch?v=<id>&t=<s>s)`.
+- `episode.json` gains `"models": {"speech_to_text": "<model repo>"}` and `"timings": {"transcript": <seconds>}`.
+
+Debug only: start the server with `POD_CONVO_FAIL_SPEECH=1` to make the main engine fail, so the fallback runs.
 
 ### `POST /api/episodes`
 Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": false }`. Checks the link and fetches metadata only (the app's own yt-dlp, `--skip-download`), which takes a few seconds.

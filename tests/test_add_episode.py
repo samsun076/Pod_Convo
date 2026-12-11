@@ -24,6 +24,7 @@ def test_pasting_a_video_link_makes_the_episode_folder(opened, episode_folder):
         "status": "in_line",
         "step": None,
         "progress": None,
+        "note": None,
         "steps_done": [],
         "error": None,
         "can_cancel": True,

@@ -13,6 +13,7 @@ import pytest
 import uvicorn
 
 from pod_convo.server import create_app
+from pod_convo.speech import EngineFailed, EngineStopped
 from pod_convo.youtube import YouTube
 
 TOKEN = "test-token"
@@ -144,6 +145,52 @@ class FakeMac:
         return self.internet
 
 
+RAW = {"segments": [{"start": 0.0, "end": 35.0, "text": "Welcome back. Today we talk.", "words": [
+    {"word": "Welcome", "text": "Welcome", "start": 0.0, "end": 0.4},
+    {"word": "back.", "text": "back.", "start": 0.5, "end": 0.9},
+    {"word": "Today", "text": "Today", "start": 2.5, "end": 2.8},
+    {"word": "we", "text": "we", "start": 2.9, "end": 3.0},
+    {"word": "talk.", "text": "talk.", "start": 3.1, "end": 3.5},
+]}]}
+
+
+class FakeEngine:
+    """Stands in for one speech-to-text engine (a model run in mlx). Gives back `raw`, or fails with `error`."""
+
+    def __init__(self, name: str, model: str) -> None:
+        self.name, self.model = name, model
+        self.raw = {"engine": name, "model": model} | RAW
+        self.error: str | None = None
+        self.downloading = False  # first use: report the model download (and hang there until stopped)
+        self.held = False  # hang mid-way until stopped
+        self.heard: list = []  # the audio files it was given
+
+    def transcribe(self, audio, progress, stop) -> dict:
+        self.heard.append(audio)
+        if self.downloading:
+            progress(40, downloading=True)
+            stop.wait(10)
+        if self.error:
+            raise EngineFailed(self.error)
+        progress(50)
+        if self.held:
+            stop.wait(10)
+        if stop.is_set():
+            raise EngineStopped()
+        return self.raw
+
+
+class FakeSpeech:
+    def __init__(self) -> None:
+        self.main = FakeEngine("cohere", "CohereLabs/cohere-transcribe-2.0-nano")
+        self.fallback = FakeEngine("whisper", "mlx-community/whisper-large-v3-turbo")
+
+
+@pytest.fixture
+def speech() -> FakeSpeech:
+    return FakeSpeech()
+
+
 @pytest.fixture
 def mac(tmp_path) -> FakeMac:
     return FakeMac(tmp_path / "Trash")
@@ -164,8 +211,8 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps):
-    """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube and Mac). `start.stop()` stops it."""
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech):
+    """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac and speech engines). `start.stop()` stops it."""
     running = []
 
     def download(url: str) -> bytes:
@@ -176,7 +223,8 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps):
     def start(steps=steps):
         youtube = YouTube(run=ytdlp, download=download, stream=ytdlp.stream, update=ytdlp.update)
         port = _free_port()
-        app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps)
+        app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
+                         speech=lambda: (speech.main, speech.fallback))
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()

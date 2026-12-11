@@ -41,6 +41,7 @@ def card(episode: dict) -> dict:
         "status": episode["status"],  # in_line · working · waiting (for internet) · failed · ready
         "step": episode.get("step"),  # the step it is on (or failed at): audio, …
         "progress": episode.get("progress"),  # 0–100 while working, else null
+        "note": episode.get("note"),  # while working, words to show instead of the step's own (a model download)
         "steps_done": episode.get("steps_done", []),
         "error": episode.get("error"),  # {message, advice, details} when failed
         "can_cancel": not episode.get("transcript_done", False),

@@ -124,7 +124,11 @@ function Steps({ episode }: { episode: Episode }) {
               <b className="font-semibold">{name}</b>
               {now && (
                 <small className="block text-meta text-muted-foreground">
-                  {episode.status === 'working' ? `${episode.progress ?? 0}%` : statusText(episode)}
+                  {episode.status === 'working'
+                    ? episode.note
+                      ? statusText(episode)
+                      : `${episode.progress ?? 0}%`
+                    : statusText(episode)}
                 </small>
               )}
               {now && episode.status === 'working' && <Progress value={episode.progress ?? 0} className="mt-bar-top" />}

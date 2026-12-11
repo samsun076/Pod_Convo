@@ -20,10 +20,15 @@ const STATUS: Record<string, string> = {
   ready: 'Ready',
 }
 
-/** The words for where an Episode is: "Getting the audio · 46%", "In line"… */
-export function statusText(episode: { status: string; step: string | null; progress: number | null }): string {
+/** The words for where an Episode is: "Getting the audio · 46%", "Downloading the speech model · 40%", "In line"… */
+export function statusText(episode: {
+  status: string
+  step: string | null
+  progress: number | null
+  note?: string | null
+}): string {
   if (episode.status === 'working') {
-    const doing = STEPS.find(([id]) => id === episode.step)?.[2] ?? 'Working'
+    const doing = episode.note || (STEPS.find(([id]) => id === episode.step)?.[2] ?? 'Working')
     return episode.progress === null ? doing : `${doing} · ${episode.progress}%`
   }
   return STATUS[episode.status] ?? episode.status
