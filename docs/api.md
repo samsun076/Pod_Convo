@@ -12,10 +12,12 @@ The web app talks to the server **only** through the endpoints below. Anything n
 
 ## Endpoints
 
-### `GET /open?token=<token>`
-The opening URL. `pod-convo` prints it at start. The token is new each time the server starts.
-- Right token: sets the `pod_convo_token` cookie (HttpOnly, SameSite=Strict) and redirects (`303`) to `/`.
-- Wrong or missing token: `403`.
+### `GET /open?code=<code>`
+The opening URL. `pod-convo` prints one at start (its code works for 10 min); the launcher gets a fresh one from `POST /api/code`. A code works **once**. The URL never carries the lasting token.
+- Good code: sets the `pod_convo_token` cookie (HttpOnly, SameSite=Strict) to the lasting token and redirects (`303`) to `/`.
+- Wrong, used or expired code: `403`.
+
+The lasting token is made once and kept in `token` in the settings folder (mode 0600, readable only by the user), so a window left open keeps working after the server restarts.
 
 ### `GET /` and `GET /assets/*`
 The prebuilt web app (HTML, JS, CSS, fonts).
@@ -36,6 +38,10 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `episode` | `<Episode card>` | An Episode was added or changed: status, step, % (each whole percent), error. |
 | `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
 | `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
+
+Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
+
+When the stream drops and the server doesn't answer, the web app shows the full "Pod_Convo stopped." page. It reloads once the server is back: when the stream says `hello` again, or when asking every second gets an answer.
 
 ### `GET /api/episodes`
 Every Episode in the library, newest added first. Found by **scanning folders** (`<Episode folder>/<Show>/<Episode>/episode.json`); there is no index file, so a copied-in Episode folder shows up.
@@ -133,6 +139,22 @@ Put a `failed` Episode back in line, **at the end**. It resumes from the step th
 Stop the Episode's work and move its whole folder to the macOS Trash. Only until the Transcript is done.
 - `200` `{}`. An `episode_removed` event follows.
 - `404` no such Episode. `409` its Transcript is done (`can_cancel` is `false`).
+
+### `GET /api/windows`
+How many app windows are open (one live-updates stream each).
+
+```json
+{ "windows": 1 }
+```
+
+The launcher opens a new window only when it is `0`; otherwise it brings the open one to the front itself (AppleScript to Chrome or Edge).
+
+### `POST /api/code`
+A one-time opening code, good for 60 s, for the launcher's new window.
+
+```json
+{ "code": "<code>" }
+```
 
 ### `GET /api/problems`
 App-wide problems, to show as a banner on every page until they go away.

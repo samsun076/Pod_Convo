@@ -3,6 +3,7 @@
 import json
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from pydantic import BaseModel
 from pod_convo import settings
 from pod_convo import speech as speech_slot
 from pod_convo.events import EventBus
+from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
@@ -26,6 +28,30 @@ from pod_convo.youtube import Refused, YouTube, video_id
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE = "pod_convo_token"
 LONG_SECONDS = 6 * 3600  # longer than this: ask before adding
+
+
+class Codes:
+    """One-time opening codes. The opening URL carries one of these, never the lasting token."""
+
+    def __init__(self, seconds: float = 60) -> None:
+        self.clock = time.monotonic
+        self._seconds = seconds
+        self._lock = threading.Lock()
+        self._codes: dict[str, float] = {}  # code -> when it stops working
+
+    def new(self, seconds: float | None = None) -> str:
+        code = secrets.token_urlsafe(16)
+        with self._lock:
+            now = self.clock()
+            self._codes = {c: end for c, end in self._codes.items() if end > now}
+            self._codes[code] = now + (seconds or self._seconds)
+        return code
+
+    def use(self, code: str) -> bool:
+        """True once per code, before it expires."""
+        with self._lock:
+            end = self._codes.pop(code, None)
+            return end is not None and self.clock() < end
 
 
 class NewEpisode(BaseModel):
@@ -67,6 +93,7 @@ def create_app(
         line.stop()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    codes = app.state.codes = Codes()
     own_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     own_origins = {f"http://{host}" for host in own_hosts}
 
@@ -81,8 +108,7 @@ def create_app(
         if origin is not None and origin not in own_origins:
             return refused()
         if request.url.path == "/open":
-            given = request.query_params.get("token", "")
-            if not secrets.compare_digest(given, token):
+            if not codes.use(request.query_params.get("code", "")):
                 return refused()
             response = RedirectResponse("/", status_code=303)
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
@@ -92,6 +118,11 @@ def create_app(
         return await call_next(request)
 
     app.state.events = events
+    working = {"in_line", "working", "waiting"}
+    app.state.idle = Idle(
+        windows=events.listeners,
+        busy=lambda: any(episode["status"] in working for _, episode in library().episodes()),
+    )
 
     @app.get("/api/events")
     async def event_stream() -> StreamingResponse:
@@ -169,6 +200,16 @@ def create_app(
         if not line.cancel(id):
             raise HTTPException(409, "The Transcript is done, so it can't be cancelled")
         return {}
+
+    @app.post("/api/code")
+    def code() -> dict:
+        """A one-time opening code (good for a minute), for the launcher's new window."""
+        return {"code": codes.new()}
+
+    @app.get("/api/windows")
+    def windows() -> dict:
+        """How many app windows are open (one live-updates stream each). The launcher opens one only at 0."""
+        return {"windows": events.listeners()}
 
     @app.get("/api/problems")
     def problems() -> dict:

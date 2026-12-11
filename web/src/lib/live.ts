@@ -5,7 +5,8 @@
 import { connectEvents } from './events'
 
 const KINDS = ['hello', 'episode', 'episode_removed', 'problems'] as const
-type Kind = (typeof KINDS)[number]
+/** `dropped` is ours, not the server's: the stream broke (maybe the server is gone). */
+type Kind = (typeof KINDS)[number] | 'dropped'
 type Handler = (data: never) => void
 
 const subscribers = new Map<Kind, Set<Handler>>()
@@ -21,7 +22,10 @@ export function onLive<T>(kind: Kind, handler: (data: T) => void): () => void {
   subscribers.set(kind, set)
   set.add(handler as Handler)
   if (count++ === 0) {
-    stop = connectEvents(Object.fromEntries(KINDS.map((k) => [k, (data: unknown) => deliver(k, data)])))
+    stop = connectEvents(
+      Object.fromEntries(KINDS.map((k) => [k, (data: unknown) => deliver(k, data)])),
+      { onError: () => deliver('dropped', null) },
+    )
   }
   return () => {
     set.delete(handler as Handler)

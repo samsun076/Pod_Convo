@@ -5,6 +5,8 @@ import pytest
 from conftest import TOKEN, video
 from test_line import add, episode_json, status, wait_for
 
+from pod_convo.server import COOKIE
+
 BOT = "ERROR: [youtube] 1bR0gtecoHU: Sign in to confirm you're not a bot. Use --cookies-from-browser"
 
 
@@ -117,7 +119,7 @@ def test_only_a_failed_update_is_shown(opened, ytdlp):
 def test_a_failed_update_stays_shown_after_a_restart_until_a_good_update(start_server, ytdlp):
     def problems(base):
         with httpx.Client(base_url=base) as client:
-            client.get(f"/open?token={TOKEN}")
+            client.cookies.set(COOKIE, TOKEN)
             return client.get("/api/problems").json()["problems"]
 
     _, base = start_server()
@@ -125,7 +127,7 @@ def test_a_failed_update_stays_shown_after_a_restart_until_a_good_update(start_s
     ytdlp.update_error = "error: Failed to fetch"
     ytdlp.downloads["1bR0gtecoHU"] = [BOT, None]
     with httpx.Client(base_url=base) as client:
-        client.get(f"/open?token={TOKEN}")
+        client.cookies.set(COOKIE, TOKEN)
         add(client, "1bR0gtecoHU")
     wait_for(lambda: problems(base) != [])
     start_server.stop()
