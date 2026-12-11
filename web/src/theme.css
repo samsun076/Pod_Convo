@@ -140,6 +140,16 @@
   --text-paste: 17px;
   --text-button: 13px;
   --text-hint: 12px;
+  --text-meta: 12px;
+  --text-note: 13px; /* paste-box lines, toasts */
+  --text-card-title: 16px;
+  --text-card-title--line-height: 1.3;
+  --text-card-title--letter-spacing: -0.015em;
+  --text-card-title--font-weight: 700;
+  --text-hub-title: 28px;
+  --text-hub-title--line-height: 1.08;
+  --text-hub-title--letter-spacing: -0.03em;
+  --text-hub-title--font-weight: 800;
 
   /* radius */
   --radius-sm: calc(var(--radius) * 0.6);
@@ -163,11 +173,29 @@
   --spacing-button-gap: 7px;
   --spacing-icon: 18px;
   --spacing-icon-sm: 15px;
+  --spacing-note-top: 12px; /* red line / question under the paste box */
+  --spacing-note-gap: 8px;
+  --spacing-cards-gap: 20px;
+  --spacing-card-gap: 9px;
+  --spacing-meta-gap: 3px;
+  --spacing-card-min: 250px; /* narrowest card before the grid drops a column */
+  --spacing-toast-edge: 22px;
+  --spacing-toast-pad: 10px;
+  --spacing-toast-gap: 12px;
+  --spacing-toast-thumb: 54px;
+  --spacing-small-button-height: 28px;
+  --spacing-small-button-x: 11px;
+  --spacing-hub-top: 28px;
+  --spacing-hub-gap: 16px;
   --container-page: 1180px;
   --container-paste: 760px;
+  --container-toast: 420px;
+  --container-hub: 720px;
 
   /* effects */
   --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
+  --shadow-paste-bad: 0 0 0 1.5px var(--red), var(--sh);
+  --shadow-toast: 0 12px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
   --blur-glass: 30px;
 }
 

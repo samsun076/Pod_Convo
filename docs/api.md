@@ -33,3 +33,41 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | Event | Data | When |
 |---|---|---|
 | `hello` | `{}` | First thing on every new stream. |
+
+### `GET /api/episodes`
+Every Episode in the library, newest added first. Found by **scanning folders** (`<Episode folder>/<Show>/<Episode>/episode.json`); there is no index file, so a copied-in Episode folder shows up.
+
+```json
+{ "episodes": [ <Episode card>, … ] }
+```
+
+An **Episode card**:
+
+```json
+{
+  "id": "1bR0gtecoHU",
+  "title": "Databricks CEO: AGI Is Already Here…",
+  "show": "All-In Podcast",
+  "duration": 3726,
+  "status": "in_line",
+  "warning": null
+}
+```
+
+`duration` is in seconds. `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
+
+### `POST /api/episodes`
+Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": false }`. Checks the link and fetches metadata only (the app's own yt-dlp, `--skip-download`), which takes a few seconds.
+
+| Status | Body | Meaning |
+|---|---|---|
+| `201` | `{ "episode": <Episode card> }` | Added. Its folder, `episode.json`, `episode.md` and `thumbnail.jpg` now exist. |
+| `200` | `{ "episode": <Episode card>, "already": true }` | Same video id is already in the library. Nothing was made. |
+| `409` | `{ "confirm": "This is 10 h long and will take a while. Add anyway?" }` | Over 6 h. Nothing was made. Send again with `"long_ok": true` to add it. |
+| `422` | `{ "refused": "<one plain sentence>" }` | Can't be added (not YouTube, playlist or channel link, private, removed, members-only, age-gated, live or not out yet). Nothing was made. |
+
+### `GET /api/episodes/{id}`
+`{ "episode": <Episode card> }`, or `404`.
+
+### `GET /api/episodes/{id}/thumbnail.jpg`
+The Episode's saved thumbnail (`image/jpeg`), or `404`.

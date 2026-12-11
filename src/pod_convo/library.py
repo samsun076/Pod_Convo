@@ -1,0 +1,120 @@
+"""The library: Episode folders on disk. No index file; Episodes are found by scanning."""
+
+import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+
+UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
+MAX_NAME = 120  # characters of title in a folder name; keeps whole paths well under macOS limits
+NOT_ENGLISH = "Made for English. This Transcript may be rough."
+CARD_KEYS = {"id", "title", "show", "duration", "status"}  # what an episode.json needs to show a card
+
+
+def safe_name(text: str, limit: int = MAX_NAME) -> str:
+    """Text made safe as one folder name on macOS (and readable)."""
+    text = re.sub(r"\s+", " ", text).replace(": ", " - ")
+    text = UNSAFE.sub("-", text).strip().lstrip(".").strip()
+    return text[:limit].rstrip(" .") or "Untitled"
+
+
+def folder_name(meta: dict) -> tuple[str, str]:
+    """(Show folder, Episode folder) for yt-dlp metadata: `<Show>/<upload date> <title> [<id>]`."""
+    show = safe_name(meta.get("channel") or meta.get("uploader") or "Unknown Show")
+    date = meta.get("upload_date") or ""
+    date = f"{date[:4]}-{date[4:6]}-{date[6:8]}" if len(date) == 8 else "Undated"
+    return show, f"{date} {safe_name(meta.get('title') or 'Untitled')} [{meta['id']}]"
+
+
+def is_english(meta: dict) -> bool:
+    language = (meta.get("language") or "en").lower()
+    return language.split("-")[0] == "en"
+
+
+def card(episode: dict) -> dict:
+    """What the web app needs to show an Episode's card."""
+    return {
+        "id": episode["id"],
+        "title": episode["title"],
+        "show": episode["show"],
+        "duration": episode["duration"],
+        "status": episode["status"],
+        "warning": None if episode.get("english", True) else NOT_ENGLISH,
+    }
+
+
+class Library:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def episodes(self) -> list[tuple[Path, dict]]:
+        """Every Episode folder under the root (any `<Show>/<Episode>/episode.json`), newest added first."""
+        found = []
+        for path in self.root.glob("*/*/episode.json"):
+            try:
+                episode = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue  # half-copied or hand-broken folder: skip it
+            if not isinstance(episode, dict) or not CARD_KEYS <= episode.keys():
+                continue  # valid JSON but not a whole Episode: skip it too
+            found.append((path.parent, episode))
+        found.sort(key=lambda item: item[1].get("added", ""), reverse=True)
+        return found
+
+    def find(self, id: str) -> tuple[Path, dict] | None:
+        return next(((f, e) for f, e in self.episodes() if e.get("id") == id), None)
+
+    def add(self, meta: dict, thumbnail: bytes | None) -> dict:
+        show, name = folder_name(meta)
+        folder = self.root / show / name
+        folder.mkdir(parents=True, exist_ok=False)
+        episode = {
+            "id": meta["id"],
+            "url": meta.get("webpage_url") or f"https://www.youtube.com/watch?v={meta['id']}",
+            "title": meta.get("title") or "Untitled",
+            "show": meta.get("channel") or meta.get("uploader") or "Unknown Show",
+            "show_url": meta.get("channel_url"),
+            "upload_date": meta.get("upload_date"),
+            "duration": meta.get("duration") or 0,
+            "language": meta.get("language"),
+            "english": is_english(meta),
+            "description": meta.get("description") or "",
+            "chapters": meta.get("chapters") or [],
+            "added": datetime.now(UTC).isoformat(timespec="seconds"),
+            "status": "in_line",
+            "steps_done": [],
+        }
+        if thumbnail:
+            (folder / "thumbnail.jpg").write_bytes(thumbnail)
+        (folder / "episode.md").write_text(_markdown(episode))
+        (folder / "episode.json").write_text(json.dumps(episode, indent=2, ensure_ascii=False))
+        return episode
+
+
+def _clock(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def _markdown(episode: dict) -> str:
+    """The people-readable twin of episode.json. Rewritten by the app; hand edits are ignored."""
+    date = episode["upload_date"] or ""
+    lines = [
+        f"# {episode['title']}",
+        "",
+        f"**Show:** {episode['show']}  ",
+        f"**Published:** {date[:4]}-{date[4:6]}-{date[6:8]}  " if len(date) == 8 else "**Published:** unknown  ",
+        f"**Length:** {_clock(episode['duration'])}  ",
+        f"**Link:** {episode['url']}",
+    ]
+    if not episode["english"]:
+        lines += ["", f"> {NOT_ENGLISH}"]
+    if episode["chapters"]:
+        lines += ["", "## Chapters", ""]
+        lines += [
+            f"- [{_clock(c['start_time'])}]({episode['url']}&t={int(c['start_time'])}s) {c['title']}"
+            for c in episode["chapters"]
+        ]
+    if episode["description"]:
+        lines += ["", "## Description", "", episode["description"]]
+    return "\n".join(lines) + "\n"

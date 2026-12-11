@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    "yt-dlp[curl-cffi,default,deno]>=2026.12.6",
 ]
 
 [project.scripts]
