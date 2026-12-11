@@ -117,7 +117,8 @@ class Library:
     def add(self, meta: dict, thumbnail: bytes | None) -> dict:
         show, name = folder_name(meta)
         folder = self.root / show / name
-        folder.mkdir(parents=True, exist_ok=False)
+        # A folder with no episode.json isn't an Episode (a step that wrote after its Episode was cancelled): free.
+        folder.mkdir(parents=True, exist_ok=not (folder / "episode.json").exists())
         episode = {
             "id": meta["id"],
             "url": meta.get("webpage_url") or f"https://www.youtube.com/watch?v={meta['id']}",

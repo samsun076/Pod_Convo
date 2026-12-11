@@ -618,7 +618,9 @@ def create_app(
         originals: list[Path] = []
         # Nothing starts, no Episode is added and nothing is written into an Episode folder while the Episodes move.
         with adding, line.held() as still, writing():
-            if not still or any(episode["status"] in working for _, episode in old.episodes()):
+            # one waiting for the models isn't being processed: it starts (wherever it is) once they are there
+            if not still or any(episode["status"] in working and not waits_for_models(episode)
+                                for _, episode in old.episodes()):
                 raise HTTPException(409, "An Episode is being processed. Move the folder once it's done.")
             if to.resolve() != old.root.resolve():
                 try:

@@ -134,6 +134,23 @@ def test_an_episode_waiting_in_line_can_be_cancelled_too(opened, ytdlp, held, ma
     assert status(client, "1bR0gtecoHU")["status"] == "working"
 
 
+def test_a_link_can_be_pasted_again_after_a_slow_cancel_left_a_folder_with_no_episode_json(
+        opened, ytdlp, held, mac, episode_folder):
+    """A step still writing after its Episode went to the Trash (a Cancel that took too long) can leave the folder
+    holding only a temp file. That folder isn't an Episode, so pasting the link again still works."""
+    _, client = opened
+    add(client, "1bR0gtecoHU")
+    [folder] = [path.parent for path in episode_folder.glob("*/*/episode.json")]
+    assert client.post("/api/episodes/1bR0gtecoHU/cancel").status_code == 200
+    folder.mkdir()
+    (folder / ".transcript.json.tmp").write_text("{")  # the late write
+
+    again = add(client, "1bR0gtecoHU")
+
+    assert again.status_code == 201, again.text
+    assert status(client, "1bR0gtecoHU")["title"] == "Databricks CEO: AGI Is Already Here"
+
+
 def test_the_mac_is_kept_awake_only_while_something_is_working(opened, ran, held, mac):
     _, client = opened
     held.add("1bR0gtecoHU")
