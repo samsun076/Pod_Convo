@@ -67,6 +67,17 @@ export function ChatPane({ id, open, player }: { id: string; open: boolean; play
               {chat.draft?.text && <Answer text={chat.draft.text} player={player} />}
             </div>
           )}
+          {chat?.queued?.map((question, i) => (
+            <div key={i} className="mb-bubble-bottom flex flex-col items-end gap-meta-gap">
+              <div
+                data-role="user"
+                className="max-w-bubble rounded-lg bg-card2 px-bubble-x py-bubble-y text-bubble whitespace-pre-line opacity-55"
+              >
+                {question}
+              </div>
+              <span className="text-meta text-muted-foreground">Waiting its turn</span>
+            </div>
+          ))}
         </div>
       </div>
       <div className="shrink-0 pb-composer-bottom">

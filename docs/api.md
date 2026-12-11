@@ -160,11 +160,13 @@ A **Chat** as the API gives it:
 
 ```json
 { "id": "a1b2c3d4e5f6", "name": "Who is the guest?", "ai": "claude", "started": "2026-12-11T10:59:55-05:00",
-  "messages": [ … ], "answering": true, "draft": { "status": "Writing…", "text": "Paul Christiano, who…" } }
+  "messages": [ … ], "answering": true, "draft": { "status": "Writing…", "text": "Paul Christiano, who…" },
+  "queued": [ "And what would change his mind?" ] }
 ```
 
 - `name`: the first question.
 - `messages`: in order. An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details" }` (it broke; show it inline).
+- `queued`: follow-ups asked while an answer was being written. They wait their turn (no steering) and go into `messages` only when it comes, so each answer always sits right after its own question.
 - `answering`: a question is waiting for its answer. `draft`: the answer being written right now (`status` is one quiet line: "Opening Claude…", "Reading the Transcript…", "Writing…"), else `null`.
 
 #### `GET /api/episodes/{id}/chats`
@@ -174,7 +176,7 @@ A **Chat** as the API gives it:
 Start a Chat with its first question. Body: `{ "text": "Who is the guest?" }`. `201` `{ "chat": <Chat> }` with the question saved; the answer follows as `chat_draft` events, then a `chat` event. `409` the Transcript isn't done (Chat is locked). `404` no such Episode. `422` empty question.
 
 #### `POST /api/episodes/{id}/chats/{chat}/messages`
-Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`. Same errors as above (`404` also for no such Chat).
+Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`. If an answer is being written, the question goes in `queued` until that answer ends. Same errors as above (`404` also for no such Chat).
 
 #### `POST /api/episodes/{id}/chats/{chat}/stop`
 Stop the answer being written, with the CLI's own interrupt. The words so far are saved, marked `stopped`. `200` `{}`.

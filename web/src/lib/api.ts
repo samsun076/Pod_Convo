@@ -109,6 +109,8 @@ export type Chat = {
   answering: boolean
   /** The answer being written right now. */
   draft: ChatDraft | null
+  /** Follow-ups asked meanwhile, waiting their turn (not in `messages` until then). */
+  queued: string[]
 }
 
 export type ChatDraft = { status: string; text: string }

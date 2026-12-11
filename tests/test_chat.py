@@ -137,6 +137,21 @@ def test_follow_up_questions_go_to_the_same_helper(done, claude):
                                                                                        "And then?"]
 
 
+def test_a_follow_up_asked_while_claude_is_answering_waits_its_turn(done, claude):
+    _, client = done
+    claude.set(seconds=0.5)  # a slow answer
+    chat = ask(client, "What do they talk about?").json()["chat"]
+
+    queued = ask(client, "And then?", chat["id"]).json()["chat"]
+
+    assert queued["queued"] == ["And then?"]
+    assert [m["text"] for m in queued["messages"]] == ["What do they talk about?"]
+    chat = answered(client, count=2)
+    assert [(m["role"], m["text"]) for m in chat["messages"]] == [
+        ("user", "What do they talk about?"), ("ai", "Bees."), ("user", "And then?"), ("ai", "Bees.")]
+    assert chat["queued"] == []
+
+
 def test_stop_cuts_the_answer_short_with_the_cli_s_own_interrupt(done, claude):
     _, client = done
     claude.set(hold=True)  # it writes "Bees." and then hangs until interrupted

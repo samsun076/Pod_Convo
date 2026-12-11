@@ -35,6 +35,7 @@ const saved: Chat = {
   ],
   answering: false,
   draft: null,
+  queued: [],
 }
 let chats: Chat[]
 let posted: { url: string; body: unknown }[]
@@ -120,6 +121,15 @@ test('asking: the question is sent, the answer streams in under a quiet status l
   fireEvent.change(box, { target: { value: 'And then?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats/new/messages`, body: { text: 'And then?' } })
+})
+
+test('a follow-up asked while Claude is answering shows as waiting its turn, after the answer being written', async () => {
+  chats = [{ ...saved, answering: true, draft: { status: 'Writing…', text: 'Paul' }, queued: ['And then?'] }]
+  render(<App />)
+
+  const waiting = await screen.findByText('And then?', { selector: '[data-role=user]' })
+  expect(screen.getByText('Paul').compareDocumentPosition(waiting)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getByText('Waiting its turn')).toBeInTheDocument()
 })
 
 test('an answer that broke shows inline, with its details', async () => {

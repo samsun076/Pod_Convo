@@ -96,8 +96,9 @@ class _Open:
     """A Chat with a question in hand or a helper running: its queue, helper and the answer being written."""
 
     def __init__(self) -> None:
-        self.questions: queue.Queue[str] = queue.Queue()
+        self.questions: queue.Queue[tuple[str, bool]] = queue.Queue()  # (question, saved in the file yet?)
         self.pending = 0  # questions asked and not yet answered
+        self.queued: list[str] = []  # asked while an answer was being written; saved when their turn comes
         self.helper: claude.Helper | None = None
         self.draft: dict | None = None  # {status, text} while answering
 
@@ -108,6 +109,7 @@ class Chats:
         self._library, self._events, self._room, self._cli = library, events, room, cli
         self._idle = idle_seconds
         self._lock = threading.Lock()
+        self._writing = threading.Lock()  # one read-modify-write of a Chat file at a time
         self._open: dict[tuple[str, str], _Open] = {}  # (Episode id, Chat id) → its state
 
     # ── the API ──
@@ -126,12 +128,14 @@ class Chats:
                 "started": started.isoformat(timespec="seconds"), "continued_from": None, "recap": None,
                 "messages": []}
         path = folder / "chats" / f"{started:%Y-%m-%d %H-%M-%S} {safe_name(chat['name'], NAME_LENGTH)}.json"
-        return self._ask(id, path, chat, episode, text)
+        with self._writing:
+            self._save(path, chat, episode)
+        return self._ask(id, chat["id"], text)
 
     def ask(self, id: str, chat_id: str, text: str) -> dict:
-        folder, episode = self._episode(id, open_only=True)
-        path, chat = self._find(folder, chat_id)
-        return self._ask(id, path, chat, episode, text)
+        folder, _ = self._episode(id, open_only=True)
+        self._find(folder, chat_id)
+        return self._ask(id, chat_id, text)
 
     def stop(self, id: str, chat_id: str) -> None:
         """Stop the answer being written (the CLI's own interrupt). Questions asked after it still get answered."""
@@ -149,25 +153,40 @@ class Chats:
 
     # ── answering ──
 
-    def _ask(self, id: str, path: Path, chat: dict, episode: dict, text: str) -> dict:
-        chat["messages"].append({"role": "user", "text": text, "at": _now()})
-        self._save(path, chat, episode)
+    def _ask(self, id: str, chat_id: str, text: str) -> dict:
+        """Save the question and queue it. Asked while an answer is being written, it waits (no steering): it is
+        saved when its turn comes, so every answer stays right after its own question."""
         with self._lock:
-            state = self._open.get((id, chat["id"]))
+            state = self._open.get((id, chat_id))
             if state is None:
-                state = self._open[(id, chat["id"])] = _Open()
-                threading.Thread(target=self._work, args=(id, chat["id"], state), daemon=True).start()
+                state = self._open[(id, chat_id)] = _Open()
+                threading.Thread(target=self._work, args=(id, chat_id, state), daemon=True).start()
+            waits = state.pending > 0
             state.pending += 1
-            state.questions.put(text)
+            if waits:
+                state.queued.append(text)
+        chat = self._add(id, chat_id, None if waits else {"role": "user", "text": text, "at": _now()})
+        state.questions.put((text, not waits))
         out = self._out(id, chat)
         self._events.publish("chat", {"episode": id, "chat": out})
         return out
+
+    def _add(self, id: str, chat_id: str, message: dict | None, session_id: str | None = None) -> dict:
+        """Add a message to a Chat's file (read, change, write, all under one lock) and give back the Chat."""
+        with self._writing:
+            folder, episode = self._episode(id)
+            path, chat = self._find(folder, chat_id)
+            if message:
+                chat["messages"].append(message)
+                chat["session_id"] = session_id or chat["session_id"]
+                self._save(path, chat, episode)
+            return chat
 
     def _work(self, id: str, chat_id: str, state: _Open) -> None:
         """One Chat's worker: answers its questions in order; after `idle_seconds` with none, stops its helper."""
         while True:
             try:
-                text = state.questions.get(timeout=self._idle)
+                text, saved = state.questions.get(timeout=self._idle)
             except queue.Empty:
                 with self._lock:
                     if not state.questions.empty():
@@ -176,20 +195,21 @@ class Chats:
                 if state.helper:
                     state.helper.close()
                 return
-            message = self._answer(id, chat_id, state, text)
             try:
-                folder, episode = self._episode(id)
-                path, chat = self._find(folder, chat_id)
+                if not saved:  # its turn has come: the question goes in now, right after the last answer
+                    with self._lock:
+                        state.queued.remove(text)
+                    chat = self._add(id, chat_id, {"role": "user", "text": text, "at": _now()})
+                    self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
+                message = self._answer(id, chat_id, state, text)
+                chat = self._add(id, chat_id, message, state.helper.session_id if state.helper else None)
             except NotFound:
-                continue  # deleted meanwhile
-            chat["messages"].append(message)
-            if state.helper:
-                chat["session_id"] = state.helper.session_id or chat["session_id"]
-            self._save(path, chat, episode)
+                chat = None  # deleted meanwhile
             with self._lock:
                 state.pending -= 1
                 state.draft = None
-            self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
+            if chat:
+                self._events.publish("chat", {"episode": id, "chat": self._out(id, chat)})
 
     def _answer(self, id: str, chat_id: str, state: _Open, text: str) -> dict:
         def show(status: str, said: str = "") -> None:
@@ -269,8 +289,9 @@ class Chats:
             state = self._open.get((id, chat["id"]))
             answering = bool(state and state.pending)
             draft = dict(state.draft) if state and state.draft else None
+            waiting = list(state.queued) if state else []
         return {"id": chat["id"], "name": chat["name"], "ai": chat["ai"], "started": chat["started"],
-                "messages": chat["messages"], "answering": answering, "draft": draft}
+                "messages": chat["messages"], "answering": answering, "draft": draft, "queued": waiting}
 
 
 class _NoClaude(Exception):

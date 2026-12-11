@@ -8,6 +8,7 @@ What it does is set by `<this file>.json` next to it; what it saw goes to `<this
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 me = Path(sys.argv[0])
@@ -37,6 +38,7 @@ for line in sys.stdin:
     note(got=message)
     if message.get("type") != "user":
         continue
+    time.sleep(scenario.get("seconds", 0))  # a slow answer
     if scenario.get("error"):
         say({"type": "result", "subtype": "success", "is_error": True, "result": scenario["error"], "session_id": session})
         continue
