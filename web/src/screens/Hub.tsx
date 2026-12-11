@@ -1,11 +1,13 @@
-import { ArrowLeft, ArrowUp, Check, Lock, Play, RotateCw, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Check, RotateCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { ChatPane } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Progress } from '@/components/Progress'
+import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
 import { cancelEpisode, getEpisode, retryEpisode, thumbnailUrl, type Episode, type YouTubeInfo } from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
-import { about, clock, day, estimate, length, STEPS, statusText } from '@/lib/format'
+import { about, day, estimate, length, STEPS, statusText } from '@/lib/format'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
 import { openHome } from '@/lib/route'
@@ -138,25 +140,10 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
           <span className="absolute inset-y-0 left-1/2 w-px bg-border group-hover:w-0.5 group-hover:bg-primary group-active:w-0.5 group-active:bg-primary" />
         </div>
         <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <ChatLocked />
+          <ChatPane id={id} open={transcript.done} player={player} />
         </section>
       </div>
     </div>
-  )
-}
-
-/** A tiny mono ▶ pill: click plays the video from that moment. */
-function TimeChip({ seconds, player }: { seconds: number; player: Player }) {
-  const at = clock(seconds)
-  return (
-    <button
-      aria-label={`Play from ${at}`}
-      onClick={() => player.seek(seconds)}
-      className="inline-flex h-chip-height items-center gap-0.5 rounded-chip bg-chip pr-chip-right pl-chip-left font-mono text-chip font-medium whitespace-nowrap text-chip-foreground hover:bg-primary hover:text-primary-foreground"
-    >
-      <Play aria-hidden className="size-chip-icon fill-current" />
-      {at}
-    </button>
   )
 }
 
@@ -334,38 +321,5 @@ function SpeakerMark({ transcript, id }: { transcript: Transcript; id: string })
       </i>
       {name}
     </span>
-  )
-}
-
-/** Chat isn't open yet (spec §9: locked while the Transcript is being made). */
-function ChatLocked() {
-  return (
-    <>
-      <div className="flex shrink-0 items-center border-b border-border px-chat-head-x py-chat-head-y font-semibold">Chat</div>
-      <div className="flex flex-1 flex-col items-center justify-center gap-lock-gap p-lock-pad text-center text-muted-foreground">
-        <div className="grid size-lock-icon place-items-center rounded-pill bg-card2">
-          <Lock aria-hidden className="size-icon" />
-        </div>
-        <h2 className="font-display text-lock text-foreground">Chat opens when the Transcript is done.</h2>
-        <p className="max-w-lock">As soon as it is, you can start asking. The Summary keeps writing in the background.</p>
-      </div>
-      <div className="shrink-0 pb-composer-bottom">
-        <div className="mx-auto max-w-col px-col-x">
-          <div className="rounded-xl bg-bg2 pt-ask-top pr-ask-right pb-ask-bottom pl-ask-left opacity-55 shadow-ask">
-            <textarea
-              disabled
-              aria-label="Ask about this Episode"
-              placeholder="Ask about this Episode…"
-              className="h-ask-line w-full resize-none border-0 bg-transparent text-ask outline-none"
-            />
-            <div className="mt-1 flex items-center">
-              <span className="ml-auto grid size-send place-items-center rounded-pill bg-card2 text-dim">
-                <ArrowUp aria-hidden className="size-icon" strokeWidth={2.4} />
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
   )
 }

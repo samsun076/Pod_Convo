@@ -13,9 +13,11 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from pod_convo import claude as claude_cli
 from pod_convo import settings
 from pod_convo import speakers
 from pod_convo import speech as speech_slot
+from pod_convo.chats import Chats, Locked, NotFound
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
@@ -55,6 +57,10 @@ class Codes:
             return end is not None and self.clock() < end
 
 
+class Question(BaseModel):
+    text: str
+
+
 class NewEpisode(BaseModel):
     link: str
     long_ok: bool = False  # the user already said "Add anyway" to a long Episode
@@ -69,9 +75,11 @@ def create_app(
     steps: list[Step] | None = None,
     speech: Callable[[], tuple[Engine, Engine]] | None = None,
     speakers_slot: Callable[[], tuple[Labeller, Labeller]] | None = None,
+    claude: str | None = None,
 ) -> FastAPI:
-    """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines) and `speakers_slot`
-    (main and fallback speaker-label runs) are the outer edges; tests pass fakes. `steps=[]` runs no line."""
+    """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines), `speakers_slot`
+    (main and fallback speaker-label runs) and `claude` (the user's CLI) are the outer edges; tests pass fakes.
+    `steps=[]` runs no line."""
     youtube = youtube or YouTube()
     mac = mac or RealMac()
     events = EventBus()
@@ -88,6 +96,7 @@ def create_app(
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
         ]
     line = Line(library, steps, events, mac)
+    chats = Chats(library, events, settings_dir / "ai-room", cli=(lambda: claude) if claude else claude_cli.find)
 
     def fetch_helper() -> None:
         try:
@@ -104,6 +113,7 @@ def create_app(
             threading.Thread(target=fetch_helper, name="helper", daemon=True).start()
         yield
         line.stop()
+        chats.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     codes = app.state.codes = Codes()
@@ -212,6 +222,36 @@ def create_app(
             raise HTTPException(404, "No such Episode")
         if not line.cancel(id):
             raise HTTPException(409, "The Transcript is done, so it can't be cancelled")
+        return {}
+
+    def chat_call(call: Callable[[], dict]) -> dict:
+        try:
+            return call()
+        except NotFound:
+            raise HTTPException(404, "No such Episode or Chat")
+        except Locked:
+            raise HTTPException(409, "Chat opens when the Transcript is done.")
+
+    @app.get("/api/episodes/{id}/chats")
+    def list_chats(id: str) -> dict:
+        return {"chats": chat_call(lambda: chats.all(id))}
+
+    @app.post("/api/episodes/{id}/chats", status_code=201)
+    def new_chat(id: str, question: Question) -> dict:
+        if not question.text.strip():
+            raise HTTPException(422, "Ask something")
+        return {"chat": chat_call(lambda: chats.start(id, question.text.strip()))}
+
+    @app.post("/api/episodes/{id}/chats/{chat}/messages", status_code=202)
+    def ask(id: str, chat: str, question: Question) -> dict:
+        if not question.text.strip():
+            raise HTTPException(422, "Ask something")
+        return {"chat": chat_call(lambda: chats.ask(id, chat, question.text.strip()))}
+
+    @app.post("/api/episodes/{id}/chats/{chat}/stop")
+    def stop_answer(id: str, chat: str) -> dict:
+        chat_call(lambda: chats.all(id))
+        chats.stop(id, chat)
         return {}
 
     @app.post("/api/code")

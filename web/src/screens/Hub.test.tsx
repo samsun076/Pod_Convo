@@ -113,6 +113,7 @@ test('the divider stays between 25% and 70%, is remembered, and double-click res
 
 test('while working: the 4 steps with time estimates, Cancel, the YouTube info with ▶, and Chat locked', async () => {
   episode = working
+  transcript = { done: false, speakers, lines: lines.slice(0, 1) }
   render(<App />)
 
   const steps = await screen.findByRole('list', { name: 'Steps' })

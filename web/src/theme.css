@@ -184,6 +184,14 @@
   --text-lock--font-weight: 800;
   --text-lock--letter-spacing: -0.025em;
   --text-ask: 15px; /* the Ask box */
+  --text-bubble: 14px; /* the user's message in Chat */
+  --text-bubble--line-height: 1.5;
+  --text-chat-empty: 30px; /* "Ask anything about this Episode." */
+  --text-chat-empty--line-height: 1.2;
+  --text-chat-empty--letter-spacing: -0.025em;
+  --text-chat-empty--font-weight: 800;
+  --text-chat-status: 12.5px; /* the quiet one-line status while answering */
+  --text-chat-foot: 11.5px; /* the line under the Ask box */
   --text-avatar: 9.5px;
   --text-stopped: 26px; /* "Pod_Convo stopped." */
   --text-stopped--letter-spacing: -0.025em;
@@ -289,6 +297,16 @@
   --spacing-ask-line: 26px;
   --spacing-send: 32px;
   --spacing-col-x: 26px;
+  --spacing-msgs-top: 22px;
+  --spacing-msgs-bottom: 30px;
+  --spacing-bubble-x: 14px;
+  --spacing-bubble-y: 9px;
+  --spacing-bubble-bottom: 18px; /* space under the user's message */
+  --spacing-answer-bottom: 30px; /* space under an answer */
+  --spacing-answer-para: 12px; /* between an answer's paragraphs */
+  --spacing-chat-status-bottom: 10px;
+  --spacing-chat-foot-top: 8px;
+  --spacing-chat-empty-gap: 6px;
   --spacing-composer-bottom: 16px;
   --spacing-spinner: 12px;
   --spacing-pulse: 7px; /* the "Working" dot by the tabs */
@@ -301,6 +319,7 @@
   --spacing-stopped-glyph: 24px;
   --container-stopped: 380px;
   --container-col: 700px;
+  --container-bubble: 80%;
 
   /* effects */
   --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
