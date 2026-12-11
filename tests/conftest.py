@@ -291,6 +291,23 @@ class FakeClaude:
         return [entry["got"] for entry in self.log() if "got" in entry]
 
 
+class FakeSponsorBlock:
+    """Stands in for SponsorBlock: `segments[video id]` is what it has for that video (none by default)."""
+
+    def __init__(self) -> None:
+        self.segments: dict[str, list[dict]] = {}
+        self.asked: list[str] = []
+
+    def __call__(self, video_id: str) -> list[dict]:
+        self.asked.append(video_id)
+        return self.segments.get(video_id, [])
+
+
+@pytest.fixture
+def sponsorblock() -> FakeSponsorBlock:
+    return FakeSponsorBlock()
+
+
 @pytest.fixture
 def claude(tmp_path) -> FakeClaude:
     return FakeClaude(tmp_path / "claude-bin")
@@ -316,9 +333,9 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude):
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers, claude, sponsorblock):
     """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac, speech engines and speaker-label
-    helper and `claude`). `start.stop()` stops it."""
+    helper, `claude` and SponsorBlock). `start.stop()` stops it."""
     running = []
 
     def download(url: str) -> bytes:
@@ -332,7 +349,7 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, sp
         app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
                          speech=lambda: (speech.main, speech.fallback),
                          speakers_slot=lambda: (speakers.main, speakers.fallback),
-                         claude=str(claude.path))
+                         claude=str(claude.path), sponsorblock=sponsorblock)
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()

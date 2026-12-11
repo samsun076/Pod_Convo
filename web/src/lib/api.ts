@@ -237,7 +237,11 @@ export type Summary = {
   quotes: { text: string; time: number; speaker_id: string; speaker: string }[]
   /** The 3 Starter questions, shown in every empty Chat (not in the Summary tab). */
   starters: string[]
+  /** Paid ads and the Show plugging itself, as whole Transcript lines (seconds). "Not an ad" ones are left out. */
+  ad_breaks: AdBreak[]
 }
+
+export type AdBreak = { start: number; end: number }
 
 /** One of the (at most 2) older versions of the Summary, kept by Rewrite. `version` names it for switchSummary. */
 export type OlderSummary = { version: string; written: string; ai: string; theme: string }
@@ -256,6 +260,17 @@ export async function rewriteSummary(id: string): Promise<Episode | null> {
     () => null,
   )
   return response?.ok ? (await response.json()).episode : null
+}
+
+/** Not an ad: the Ad break starting at `start` turns back into normal talk (for good, even after a Rewrite). The
+ * Summary as it is now, or null. */
+export async function notAnAd(id: string, start: number): Promise<{ summary: Summary; older: OlderSummary[] } | null> {
+  const response = await fetch(`/api/episodes/${encodeURIComponent(id)}/ad-breaks/not-an-ad`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ start }),
+  }).catch(() => null)
+  return response?.ok ? await response.json() : null
 }
 
 /** Older versions: the picked one becomes the current Summary. What it is now, or null. */

@@ -1,6 +1,6 @@
 /** The Transcript as the Hub reads it (GET /api/episodes/{id}/transcript, see docs/api.md). */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Episode } from './api'
+import type { AdBreak, Episode } from './api'
 import { onLive } from './live'
 
 export type Speaker = { id: string; name: string | null; role: string | null; confirmed: boolean }
@@ -48,6 +48,19 @@ export function unnamed(speakers: Speaker[], id: string): string {
 
 export function speakerName(speakers: Speaker[], id: string): string {
   return speakers.find((s) => s.id === id)?.name || unnamed(speakers, id)
+}
+
+/** The Transcript cut into stretches of normal talk and Ad breaks (an Ad break holds the lines that start inside it),
+ * in order. Each line keeps its place (`index`) in the whole Transcript. */
+export function stretches(lines: Line[], ads: AdBreak[]): { ad: AdBreak | null; lines: { line: Line; index: number }[] }[] {
+  const out: { ad: AdBreak | null; lines: { line: Line; index: number }[] }[] = []
+  for (const [index, line] of lines.entries()) {
+    const ad = ads.find((a) => a.start <= line.start && line.start < a.end) ?? null
+    const last = out.at(-1)
+    if (last && last.ad === ad) last.lines.push({ line, index })
+    else out.push({ ad, lines: [{ line, index }] })
+  }
+  return out
 }
 
 /** The paragraph playing at `time`: the last one that started by then. */

@@ -23,7 +23,7 @@ TRANSCRIPT = {
 }
 # What the engine heard before clean-up: "um" is still in it.
 RAW = {"segments": [{"words": [{"word": w, "start": 0, "end": 0} for w in (
-    "So walk me through it. Honestly, I think it looks pretty boring. Nobody has to break a rule. "
+    "So walk me through it. Honestly, I, I think it looks pretty boring. Nobody has to break a rule. "
     "And then what? We hand them the, um, keys, one reasonable decision at a time.").split()]}]}
 DESCRIPTION = "Paul's lab: https://alignment.org/ and his essay https://example.com/failure."
 
@@ -84,28 +84,32 @@ def test_a_broken_reply_or_a_time_link_that_points_at_nothing_is_bad_output(repl
         check(reply)
 
 
-def test_a_best_quote_is_kept_only_if_it_was_said_word_for_word_before_clean_up():
+def test_a_best_quote_is_kept_only_if_it_was_said_word_for_word_and_is_saved_as_said_before_clean_up():
     summary = check(good(quotes=[
         {"text": "Nobody has to break a rule.", "at": "00:06:12"},
         {"text": "Nobody needs to break any rule.", "at": "00:06:12"},  # reworded
-        {"text": "We hand them the keys, one reasonable decision at a time.", "at": "00:19:02"},  # "um" dropped
+        {"text": "We hand them the keys, one reasonable decision at a time.", "at": "00:19:02"},  # "um" cleaned out
         {"text": "And then what?", "at": "01:00:00"},  # said, at another time: the time is put right
     ]))
 
     assert [(q["text"], q["time"]) for q in summary["quotes"]] == [
-        ("Nobody has to break a rule.", 372.0), ("And then what?", 1120.0)]
+        ("Nobody has to break a rule.", 372.0),
+        ("We hand them the, um, keys, one reasonable decision at a time.", 1142.0),  # the raw words, "um" and all
+        ("And then what?", 1120.0)]
 
 
-def test_a_best_quote_is_saved_as_the_transcript_has_it_and_runs_at_most_3_sentences():
+def test_a_best_quote_is_saved_as_said_and_runs_at_most_3_sentences():
     summary = check(good(quotes=[
         {"text": "nobody has to break a rule", "at": "00:06:12"},  # the AI's own case and punctuation
         {"text": "Honestly, I think it looks pretty boring. Nobody has to break a rule.", "at": "00:06:12"},
         {"text": "So walk me through it. Honestly, I think it looks pretty boring. Nobody has to break a rule. "
                  "And then what?", "at": "00:00:00"},  # 4 sentences: too long
+        {"text": "And then what?", "at": "00:18:40"},
     ]))
 
     assert [q["text"] for q in summary["quotes"]] == [
-        "Nobody has to break a rule.", "Honestly, I think it looks pretty boring. Nobody has to break a rule."]
+        "Nobody has to break a rule.", "Honestly, I, I think it looks pretty boring. Nobody has to break a rule.",
+        "And then what?"]
 
 
 def test_a_mentioned_url_is_kept_only_if_it_is_in_the_youtube_description():
@@ -135,6 +139,39 @@ def test_guest_bio_is_empty_when_there_is_no_guest_and_never_holds_the_host():
     assert summary["guests"] == []
 
 
+def test_the_ai_finds_ad_breaks_and_nothing_linked_inside_one_ends_up_in_the_summary():
+    summary = check(good(
+        ad_breaks=[{"from": "00:18:40", "to": "00:18:40"}],  # "And then what?" is an ad read, say
+        key_points=good()["key_points"] + [{"text": "Something from the ad.", "at": "00:18:40"}],
+        topics=[{"at": "00:00:00", "title": "Intro", "gist": None}, {"at": "00:18:40", "title": "Handover", "gist": None}],
+        mentioned=[{"name": "AG1", "kind": "Product", "at": "00:18:40"}, {"name": "ARC", "kind": "His work", "at": None}],
+        quotes=good()["quotes"] + [{"text": "Honestly, I think it looks pretty boring.", "at": "00:06:12"}],
+    ))
+
+    assert summary["ad_breaks"] == [{"start": 1120.0, "end": 1142.0}]
+    assert "Something from the ad." not in [k["text"] for k in summary["key_points"]]
+    assert [m["name"] for m in summary["mentioned"]] == ["ARC"]
+    assert 1120.0 not in [q["time"] for q in summary["quotes"]]
+    assert [(t["title"], t["start"]) for t in summary["topics"]] == [("Intro", 0.0), ("Handover", 1142.0)]
+
+
+def test_an_ad_break_the_user_said_is_not_an_ad_stays_normal_talk():
+    summary = checked(json.dumps(good(ad_breaks=[{"from": "00:18:40", "to": "00:18:40"}])), TRANSCRIPT, RAW,
+                      DESCRIPTION, not_ads=[{"start": 1120.0, "end": 1150.0}])
+
+    assert summary["ad_breaks"] == []
+    assert "And then what?" in [q["text"] for q in summary["quotes"]]
+
+
+def test_fewer_than_3_best_quotes_left_after_the_checks_is_bad_output():
+    with pytest.raises(BadOutput):
+        check(good(ad_breaks=[{"from": "00:18:40", "to": "00:18:40"}],
+                   quotes=[{"text": "And then what?", "at": "00:18:40"},  # in the Ad break
+                           {"text": "Nobody has to break a rule.", "at": "00:06:12"},
+                           {"text": "So walk me through it.", "at": "00:00:00"},
+                           {"text": "Nobody needs to break any rule.", "at": "00:06:12"}]))  # never said
+
+
 # ── through the running app (fake YouTube, engines and `claude`) ──
 
 from test_line import add, status, wait_for  # noqa: E402
@@ -152,7 +189,8 @@ SUMMARY = json.dumps({
     "mentioned": [{"name": "Databricks", "kind": "His work", "note": "His company", "url": "https://databricks.com",
                    "at": "00:00:02", "own_work": True}],
     "quotes": [{"text": "Today we talk.", "at": "00:00:02"}, {"text": "Today we talk.", "at": "00:00:02"},
-               {"text": "We never said this.", "at": "00:00:00"}],
+               {"text": "We never said this.", "at": "00:00:00"}, {"text": "Welcome back.", "at": "00:00:00"},
+               {"text": "we talk", "at": "00:00:02"}],
     "starters": ["Who is Ali Ghodsi?", "Is AGI already here?", "What does Databricks do?"],
 })
 EVERY_JOB = json.dumps(json.loads(NAMES) | json.loads(SUMMARY))  # one answer that does for the names and the Summary
@@ -183,7 +221,8 @@ def test_after_the_names_the_ai_writes_the_summary_and_it_is_saved_as_json_and_m
     assert status(client, ID)["steps_done"][-2:] == ["names", "summary"]
     shown = summary(client)
     assert shown["theme"] == "Databricks' CEO on where AI is going."
-    assert shown["quotes"] == [{"text": "Today we talk.", "time": 2.5, "speaker_id": "S2", "speaker": "Ali Ghodsi"}]
+    assert shown["quotes"][0] == {"text": "Today we talk.", "time": 2.5, "speaker_id": "S2", "speaker": "Ali Ghodsi"}
+    assert len(shown["quotes"]) == 3  # the same quote twice counts once; one never said is dropped
     assert shown["guests"] == [{"speaker_id": "S2", "name": "Ali Ghodsi", "bio": "Runs Databricks."}]
     [_, asked] = [m["message"]["content"] for m in claude.got() if m["type"] == "user"]
     assert "[00:00:02] S2: Today we talk." in asked and "S2 = Ali Ghodsi (guest)" in asked
@@ -314,3 +353,119 @@ def test_picking_an_older_version_makes_it_the_current_one(opened, claude, episo
     assert (now["summary"]["theme"], now["summary"]["starters"]) == ("First.", ["A?", "B?", "C?"])
     assert [o["theme"] for o in now["older"]] == ["Second."]
     assert "First." in (the_folder(episode_folder) / "summary.md").read_text()
+
+
+# ── Ad breaks (spec §6.6, §8, §9) ──
+
+# The same Summary, with "Welcome back." (0:00) found to be an ad read: everything in it points at 0:02.
+AD_SUMMARY = json.dumps(json.loads(SUMMARY) | {
+    "key_points": [{"text": f"Point {n}.", "at": "00:00:02"} for n in range(4)],
+    "quotes": [{"text": "Today we talk.", "at": "00:00:02"}, {"text": "we talk", "at": "00:00:02"},
+               {"text": "Today we", "at": "00:00:02"}],
+    "ad_breaks": [{"from": "00:00:00", "to": "00:00:00"}],
+})
+
+
+def test_sponsorblock_hints_go_to_the_ai_and_the_ad_breaks_it_finds_are_saved(opened, claude, sponsorblock):
+    _, client = opened
+    sponsorblock.segments[ID] = [{"start": 0.0, "end": 2.2, "category": "sponsor"}]
+    claude.set(answers=[NAMES, AD_SUMMARY])
+    add(client, ID)
+
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+
+    [_, asked] = [m["message"]["content"] for m in claude.got() if m["type"] == "user"]
+    assert "SponsorBlock" in asked and "[00:00:00]–[00:00:02] sponsor" in asked
+    [ad] = summary(client)["ad_breaks"]
+    assert ad["start"] == 0.0 and 0 < ad["end"] <= 2.5
+
+
+def test_not_an_ad_turns_it_back_into_normal_talk_and_sticks_across_a_rewrite(opened, claude, sponsorblock):
+    _, client = opened
+    claude.set(answers=[NAMES, AD_SUMMARY])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+
+    undone = client.post(f"/api/episodes/{ID}/ad-breaks/not-an-ad", json={"start": 0.0})
+
+    assert undone.status_code == 200 and undone.json()["summary"]["ad_breaks"] == []
+    assert summary(client)["ad_breaks"] == []
+    claude.set(answer=json.dumps(json.loads(AD_SUMMARY) | {"theme": "Second."}))  # the AI marks it again
+    client.post(f"/api/episodes/{ID}/summary/rewrite")
+    wait_for(lambda: status(client, ID)["status"] == "ready" and summary(client)["theme"] == "Second.")
+    assert summary(client)["ad_breaks"] == []
+    asked = [m["message"]["content"] for m in claude.got() if m["type"] == "user"][-1]
+    assert "not Ad breaks" in asked and "[00:00:00]" in asked
+    assert sponsorblock.asked == [ID, ID]  # fetched again for the Rewrite
+    assert client.post(f"/api/episodes/{ID}/ad-breaks/not-an-ad", json={"start": 99.0}).status_code == 404
+
+
+def test_the_chat_s_system_prompt_marks_the_ad_breaks_so_the_ai_skips_them_unless_asked(opened, claude):
+    _, client = opened
+    claude.set(answers=[NAMES, AD_SUMMARY])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+    claude.set()
+    claude.forget()
+
+    client.post(f"/api/episodes/{ID}/chats", json={"text": "Who were the sponsors?"})
+
+    wait_for(lambda: claude.runs())
+    prompt = claude.runs()[0]["prompt"]
+    assert "[Ad break starts]\n[00:00:00] Jason Calacanis: Welcome back.\n[Ad break ends]\n[00:00:02]" in prompt
+    assert "Skip Ad breaks" in prompt
+
+
+# ── Rewrite and Older versions ──
+
+def test_summary_md_has_the_starter_questions(opened, claude, episode_folder):
+    _, client = opened
+    claude.set(answers=[NAMES, SUMMARY])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+
+    md = (the_folder(episode_folder) / "summary.md").read_text()
+
+    assert "## Starter questions" in md and "- Is AGI already here?" in md
+
+
+def test_older_versions_still_work_while_a_rewrite_waits_for_an_ai(opened, claude):
+    _, client = opened
+    claude.set(answers=[NAMES, json.dumps(json.loads(SUMMARY) | {"theme": "First."})])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+    rewrite(client, "Second.", claude)
+    claude.set(signed_out=True)
+    client.post(f"/api/episodes/{ID}/summary/rewrite")
+    wait_for(lambda: status(client, ID)["status"] == "waiting_ai")
+    [first] = client.get(f"/api/episodes/{ID}/summary").json()["older"]
+
+    switched = client.post(f"/api/episodes/{ID}/summary/switch", json={"version": first["version"]})
+
+    assert switched.status_code == 200 and switched.json()["summary"]["theme"] == "First."
+
+
+def test_old_versions_are_trimmed_by_when_they_were_last_current_so_one_just_picked_is_kept(opened, claude):
+    _, client = opened
+    claude.set(answers=[NAMES, json.dumps(json.loads(SUMMARY) | {"theme": "First."})])
+    add(client, ID)
+    wait_for(lambda: status(client, ID)["status"] == "ready")
+    rewrite(client, "Second.", claude)
+    rewrite(client, "Third.", claude)
+    oldest = next(o for o in client.get(f"/api/episodes/{ID}/summary").json()["older"] if o["theme"] == "First.")
+    client.post(f"/api/episodes/{ID}/summary/switch", json={"version": oldest["version"]})
+
+    rewrite(client, "Fourth.", claude)
+
+    older = client.get(f"/api/episodes/{ID}/summary").json()["older"]
+    assert [o["theme"] for o in older] == ["First.", "Third."]  # last current first; "Second." went
+
+
+def test_a_damaged_older_version_file_is_skipped(tmp_path):
+    from pod_convo.summary import older
+    (tmp_path / "old-summaries").mkdir()
+    (tmp_path / "old-summaries" / "broken.json").write_text(json.dumps({"retired": "2026-12-04T10:00:00", "theme": "x"}))
+    (tmp_path / "old-summaries" / "good.json").write_text(json.dumps(
+        {"written": "2026-12-03T10:00:00", "ai": "claude", "theme": "An older take."}))
+
+    assert [o["theme"] for o in older(tmp_path)] == ["An older take."]
