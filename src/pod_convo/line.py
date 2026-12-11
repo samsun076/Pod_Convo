@@ -157,6 +157,8 @@ class Line:
                 return None
             folder, episode = found
             episode["steps_done"].remove(step)
+            if not episode.get("ready_at"):  # it was ready; older Episodes didn't say when
+                episode["ready_at"] = episode.get("added") or now()
             episode.update(status="in_line", step=step, error=None, progress=None, line_at=now())
             self._save(folder, episode)
         self.wake()

@@ -44,8 +44,12 @@ export function pickUp(episodes: Episode[]): Episode | null {
   return opened.reduce<Episode | null>((last, e) => (!last || e.opened! > last.opened! ? e : last), null)
 }
 
-/** The very first Episode, while it is being made (not ready, not broken): Home shows it big, with tips. */
+/**
+ * The very first Episode, while it is being made (not ready, not broken, and never ready before: a Rewrite or a Retry
+ * after one isn't it being made): Home shows it big, with tips.
+ */
 export function firstEpisode(episodes: Episode[]): Episode | null {
   const [only, ...others] = episodes
-  return only && others.length === 0 && only.status !== 'ready' && only.status !== 'failed' ? only : null
+  const beingMade = only && only.status !== 'ready' && only.status !== 'failed' && !only.ready_at
+  return beingMade && others.length === 0 ? only : null
 }

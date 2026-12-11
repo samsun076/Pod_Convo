@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Episode } from '@/lib/api'
 import { onLive } from '@/lib/live'
-import { openHub } from '@/lib/route'
+import { currentRoute, openHub } from '@/lib/route'
 import { Thumbnail } from './Thumbnail'
 
 const TOAST_MS = 8000
@@ -24,10 +24,12 @@ export function EpisodeToast() {
       onLive<Episode>('episode', (episode) => {
         const before = seen.current.get(episode.id)
         seen.current.set(episode.id, episode.status)
-        const here = location.hash === `#/episode/${encodeURIComponent(episode.id)}`
+        const route = currentRoute()
+        const here = route.screen === 'hub' && route.id === episode.id // its own Hub, also as "Already in your library"
         // Only when it breaks, not when the same failed card comes again (opening its Hub saves it once more).
         if (episode.status === 'failed') {
-          if (before !== 'failed' && !here) setToast({ kind: 'failed', episode })
+          // A status this window never saw is no change (another window opened its Hub, say).
+          if (before !== undefined && before !== 'failed' && !here) setToast({ kind: 'failed', episode })
           return
         }
         // The save right after Find who is speaking: the Transcript is done, so Chat opens.

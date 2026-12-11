@@ -93,7 +93,7 @@ An **Episode card**:
 - `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
 - `added`: when it was pasted (ISO time, UTC). `opened`: when its Hub was last opened (see `POST /api/episodes/{id}/opened`), or `null` if never.
 - `show_url`: the Show on YouTube (Home's **More from ‹Show›** tile), or `null` if YouTube didn't say.
-- `ready_at`: when it last became `ready` (ISO time, UTC), or `null`. An `opened` before it (the Hub opened while the Episode was still being made) doesn't count as opened since it was ready: Home still shows it in **Ready for you**.
+- `ready_at`: when it last became `ready` (ISO time, UTC), or `null`. An `opened` before it (the Hub opened while the Episode was still being made) doesn't count as opened since it was ready: Home still shows it in **Ready for you**. A Rewrite of an older Episode that has no `ready_at` fills it in (it was ready).
 - `new`: it became `ready` while no app window was open, and hasn't been opened since then (Home shows **New**). The line saves `ready_at` and `finished_away` in `episode.json` when an Episode becomes ready.
 
 Episodes are processed **one at a time, in paste order** (the line). Get the audio downloads `bestaudio[acodec=opus]/bestaudio` with no re-encode into the Episode folder as `audio.<ext>`. If it fails, the app updates yt-dlp and tries once more by itself; only then is the Episode `failed`.
@@ -170,7 +170,7 @@ Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": 
 `upload_date` is `null` when YouTube didn't say. `chapters` is `[]` when the video has none.
 
 ### `POST /api/episodes/{id}/opened`
-The Hub was opened: saves the time as `opened` in `episode.json` (so Home can show **Pick up where you left off**, "Opened today", and drop **New**). `200` `{ "episode": <Episode card> }`, and an `episode` event. `404` no such Episode.
+The Hub was opened (the web app also calls it when the Episode turns `ready` while its Hub is open): saves the time as `opened` in `episode.json` (so Home can show **Pick up where you left off**, "Opened today", and drop **New**). `200` `{ "episode": <Episode card> }`, and an `episode` event. `404` no such Episode.
 
 ### `GET /api/episodes/{id}/transcript`
 The Transcript for the Hub, or `404` if there is no such Episode. Also works **while it is being made**: it then holds what has been heard so far (`done` is `false`) and grows as Make the Transcript goes on. Refetch it when an `episode` event shows its progress moving.

@@ -67,11 +67,19 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
 
   useEffect(() => {
     markOpened(id)
+    let status: string | undefined // the status we last saw, to notice it turning ready
     getEpisode(id).then((found) => {
+      status ??= found?.episode.status
       setEpisode(found?.episode ?? null)
       setYouTube(found?.youtube ?? null)
     })
-    const offChanged = onLive<Episode>('episode', (changed) => changed.id === id && setEpisode(changed))
+    const offChanged = onLive<Episode>('episode', (changed) => {
+      if (changed.id !== id) return
+      // It finished while you watched: that counts as opened since it was ready (not for Ready for you or New).
+      if (changed.status === 'ready' && status !== undefined && status !== 'ready') markOpened(id)
+      status = changed.status
+      setEpisode(changed)
+    })
     const offRemoved = onLive<{ id: string }>('episode_removed', (removed) => removed.id === id && openHome())
     return () => {
       offChanged()

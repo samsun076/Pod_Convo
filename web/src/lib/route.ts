@@ -3,6 +3,11 @@ import { useEffect, useState } from 'react'
 /** Where the app is: Home, one Episode's Hub, or Settings. Kept in the URL hash (#/episode/<id>, #/settings). */
 export type Route = { screen: 'home' } | { screen: 'hub'; id: string; already: boolean } | { screen: 'settings' }
 
+/** Where the app is right now. */
+export function currentRoute(): Route {
+  return read()
+}
+
 function read(): Route {
   if (location.hash === '#/settings') return { screen: 'settings' }
   const match = location.hash.match(/^#\/episode\/([^/]+)(\/already)?$/)

@@ -158,7 +158,8 @@ test('a failed Episode can still be cancelled from its Hub', async () => {
 test('one toast fires when an Episode breaks, on any page', async () => {
   render(<App />)
   await screen.findByRole('article', { name: base.title })
-  emit('episode', failed)
+  emit('episode', { ...base, status: 'working', step: 'audio', progress: 10 }) // it was being made…
+  emit('episode', failed) // …then it broke
   const toast = screen.getByRole('status')
   expect(toast).toHaveTextContent("Didn't finish: YouTube blocked the download.")
 
@@ -177,5 +178,23 @@ test('opening a failed Episode does not toast it again, in its Hub or back Home'
   location.hash = ''
   await screen.findByRole('article', { name: base.title })
   emit('episode', failed)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('no failed toast in its own Hub opened as "Already in your library"', async () => {
+  library = [{ ...base, status: 'working', step: 'audio', progress: 10 }, done]
+  location.hash = '#/episode/1bR0gtecoHU/already'
+  render(<App />)
+  await screen.findByText('Already in your library')
+  emit('episode', { ...base, status: 'working', step: 'audio', progress: 20 })
+  emit('episode', failed)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('a window that never saw the Episode change does not toast its failed card', async () => {
+  library = [failed, done]
+  render(<App />)
+  await screen.findByRole('article', { name: base.title })
+  emit('episode', failed) // another window opened its Hub: the same failed card comes again
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })

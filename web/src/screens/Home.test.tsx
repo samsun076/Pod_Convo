@@ -244,7 +244,7 @@ test('Pick up where you left off: the last opened Episode, its counts and its la
   const pick = await screen.findByRole('region', { name: 'Pick up where you left off' })
   expect(pick).toHaveTextContent('Episode last')
   expect(await within(pick).findByText('3 Chats')).toBeInTheDocument()
-  expect(within(pick).getByText('2 Kept')).toBeInTheDocument()
+  expect(within(pick).getByText('2 Kept answers')).toBeInTheDocument()
   expect(within(pick).getByText('1 h 39 m')).toBeInTheDocument()
   expect(pick).toHaveTextContent('Last Chat · Why would it look boring? The handover is gradual and legal.')
 
@@ -378,4 +378,13 @@ test('an Episode opened while it worked is still Ready for you once it finishes'
   expect(within(ready).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     expect.stringMatching(/Episode early.*Finished while you were away/),
   ])
+})
+
+test('a Rewrite or Retry of an Episode that was ready once does not bring back the first-Episode Home', async () => {
+  const wasReady = { ready_at: '2026-12-10T11:00:00+00:00', opened: '2026-12-10T12:00:00+00:00' }
+  library = [card('lego', 'Acquired', { ...wasReady, status: 'working', step: 'summary', progress: 30 })]
+  render(<App />)
+  expect(await screen.findByRole('region', { name: 'In the works' })).toHaveTextContent('Writing the Summary · 30%')
+  expect(screen.queryByRole('region', { name: 'Your first Episode' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'While you wait' })).not.toBeInTheDocument()
 })

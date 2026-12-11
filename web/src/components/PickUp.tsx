@@ -70,7 +70,7 @@ export function PickUp({ episode }: { episode: Episode }) {
           Open Hub
         </BigPill>
         {chats && <BigPill>{chats.length === 0 ? 'No Chats yet' : chats.length === 1 ? '1 Chat' : `${chats.length} Chats`}</BigPill>}
-        {kept > 0 && <BigPill>{kept} Kept</BigPill>}
+        {kept > 0 && <BigPill>{kept === 1 ? '1 Kept answer' : `${kept} Kept answers`}</BigPill>}
         <BigPill>{length(episode.duration)}</BigPill>
       </div>
       {last && (

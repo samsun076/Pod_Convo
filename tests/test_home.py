@@ -98,3 +98,38 @@ def test_opening_it_while_it_works_does_not_count_once_it_is_ready(start_server)
 
         client.post("/api/episodes/1bR0gtecoHU/opened")  # opened since it was ready
         assert card(client)["new"] is False
+
+
+class Summary(Step):
+    """A Summary step: finishes at once the first time; a Rewrite waits until the test lets it go."""
+
+    id = "summary"
+
+    def __init__(self) -> None:
+        import threading
+        self.runs, self.go = 0, threading.Event()
+
+    def run(self, job) -> None:
+        self.runs += 1
+        if self.runs > 1:
+            self.go.wait(5)
+
+
+def test_a_rewrite_of_an_episode_from_before_ready_at_still_says_it_was_ready(start_server, episode_folder):
+    import json
+    import httpx
+    step = Summary()
+    app, base = start_server(steps=[step])
+    with httpx.Client(base_url=base) as client:
+        client.get(f"/open?code={app.state.codes.new()}")
+        client.post("/api/episodes", json={"link": "https://youtu.be/1bR0gtecoHU"})
+        wait_for(lambda: card(client)["status"] == "ready")
+        [path] = episode_folder.glob("*/*/episode.json")
+        older = json.loads(path.read_text())
+        del older["ready_at"]  # made before Pod_Convo saved when it became ready
+        path.write_text(json.dumps(older))
+
+        assert client.post("/api/episodes/1bR0gtecoHU/summary/rewrite").status_code == 200
+        rewriting = card(client)
+        assert rewriting["status"] != "ready" and rewriting["ready_at"]  # so Home knows it isn't a first Episode
+        step.go.set()
