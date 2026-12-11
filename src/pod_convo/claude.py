@@ -11,6 +11,7 @@ import shlex
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -250,3 +251,29 @@ class Helper:
         for line in self._process.stderr:
             self._stderr.append(line)
             del self._stderr[:-50]  # keep only the last lines
+
+
+def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading.Event, seconds: float) -> Reply:
+    """One question to a fresh helper (the same clean room as a Chat's), which is then closed. For one-shot AI jobs.
+    It is killed if `stop` is set or it takes longer than `seconds` (the Reply is then `stopped`)."""
+    room.mkdir(parents=True, exist_ok=True)
+    prompt = room / f"once-{uuid.uuid4().hex[:8]}.md"
+    prompt.write_text(instructions)
+    done = threading.Event()
+    try:
+        helper = Helper(cli, room, prompt)
+
+        def watch() -> None:
+            deadline = time.monotonic() + seconds
+            while not done.wait(0.1):
+                if stop.is_set() or time.monotonic() > deadline:
+                    helper.stop(force=True)  # does nothing until the question is on its way
+
+        threading.Thread(target=watch, daemon=True).start()
+        try:
+            return helper.ask(text, lambda said: None)
+        finally:
+            done.set()
+            helper.close()
+    finally:
+        prompt.unlink(missing_ok=True)

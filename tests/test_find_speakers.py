@@ -37,7 +37,7 @@ def test_the_transcript_gets_its_speakers_and_is_done_and_the_audio_is_deleted(o
     assert "**Speaker 2** [00:00:02]" in (folder / "transcript.md").read_text()
     assert json.loads((folder / "raw" / "speaker-labels.json").read_text()) == speakers.main.labels
     episode = episode_json(episode_folder, "1bR0gtecoHU")
-    assert episode["steps_done"] == ["audio", "transcript", "speakers"]
+    assert episode["steps_done"] == ["audio", "transcript", "speakers", "names"]  # names: test_speaker_names.py
     assert episode["models"]["speaker_labels"] == "nemotron-offline"
     assert status(client, "1bR0gtecoHU")["can_cancel"] is False
 

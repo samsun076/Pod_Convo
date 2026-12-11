@@ -281,6 +281,10 @@ class FakeClaude:
         """One entry per time the app started it: its args, env, cwd and the system-prompt file's text."""
         return [entry for entry in self.log() if "started" in entry]
 
+    def forget(self) -> None:
+        """Forget every run so far (the Episode's own AI jobs, like guessing Speaker names)."""
+        self.path.with_name("claude.log").unlink(missing_ok=True)
+
     def got(self) -> list[dict]:
         """Every message the app sent it on stdin."""
         return [entry["got"] for entry in self.log() if "got" in entry]

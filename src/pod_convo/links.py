@@ -25,8 +25,15 @@ def clock(seconds: float) -> str:
 
 
 def speaker_names(transcript: dict) -> dict[str, str]:
-    """Speaker id → name, or "Speaker 1", "Speaker 2"… in list order."""
-    return {s["id"]: s.get("name") or f"Speaker {n}" for n, s in enumerate(transcript["speakers"], start=1)}
+    """Speaker id → name as it is now. Unnamed: "Speaker 2" for S2, so a number never changes when another Speaker
+    is merged away. A merged Speaker's old id gives the name of the one it went into."""
+    names = {s["id"]: s.get("name") or unnamed(s["id"], n) for n, s in enumerate(transcript["speakers"], start=1)}
+    return names | {old: names[new] for old, new in (transcript.get("merged") or {}).items() if new in names}
+
+
+def unnamed(id: str, place: int) -> str:
+    number = re.fullmatch(r"S(\d+)", id)
+    return f"Speaker {number.group(1) if number else place}"
 
 
 def linked(text: str, url: str) -> str:

@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from pod_convo import claude as claude_cli
 from pod_convo import settings
-from pod_convo import speakers
+from pod_convo import names, speakers
 from pod_convo import speech as speech_slot
 from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
 from pod_convo.events import EventBus
@@ -26,7 +26,7 @@ from pod_convo.library import Library, card, youtube_info
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
 from pod_convo.speech import Engine
-from pod_convo.steps import SO_FAR, FindSpeakers, GetAudio, Labeller, MakeTranscript
+from pod_convo.steps import SO_FAR, FindSpeakers, GetAudio, GuessNames, Labeller, MakeTranscript
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -68,6 +68,10 @@ class Keep(BaseModel):
     message: int  # the answer's place in the Chat's messages
 
 
+class SpeakerNames(BaseModel):
+    names: dict[str, str | None] = {}  # Speaker id → new name ("" or null: back to "Speaker N")
+
+
 class StopHow(BaseModel):
     force: bool = False  # Force stop: kill the helper now
 
@@ -99,16 +103,27 @@ def create_app(
     def library() -> Library:
         return Library(settings.episode_folder(settings_dir))
 
+    find_claude = (lambda: claude) if claude else claude_cli.find
+    chats = Chats(library, events, settings_dir / "ai-room", cli=find_claude,
+                  idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)))
+
+    def names_changed(id: str) -> None:
+        """Speaker names changed (guessed, renamed or merged): tell the web app, rewrite what shows them."""
+        found = library().find(id)
+        if found:
+            transcript = json.loads((found[0] / "transcript.json").read_text())
+            events.publish("speakers", {"episode": id, "speakers": transcript["speakers"]})
+            chats.names_changed(id)
+
     if steps is None:
         get_audio = GetAudio(youtube, updates, mac.online)
         steps = [
             get_audio,
             MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
+            GuessNames(find_claude, settings_dir / "ai-room", names_changed),
         ]
     line = Line(library, steps, events, mac)
-    chats = Chats(library, events, settings_dir / "ai-room", cli=(lambda: claude) if claude else claude_cli.find,
-                  idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)))
 
     def fetch_helper() -> None:
         try:
@@ -220,6 +235,28 @@ def create_app(
                 continue
         lines = [{key: line[key] for key in ("speaker", "start", "end", "text")} for line in made["lines"]]
         return {"done": done, "speakers": made["speakers"], "lines": lines}
+
+    @app.post("/api/episodes/{id}/speakers")
+    def name_speakers(id: str, given: SpeakerNames) -> dict:
+        """Looks right (no names) or a saved Edit: names change, the same name merges, and every name is confirmed."""
+        found = library().find(id)
+        if not found:
+            raise HTTPException(404, "No such Episode")
+        folder, episode = found
+        if not episode.get("transcript_done"):
+            raise HTTPException(409, "Speakers can be named once the Transcript is done.")
+        unknown = []
+
+        def rename(transcript: dict) -> dict:
+            ids = {speaker["id"] for speaker in transcript["speakers"]}
+            unknown.extend(set(given.names) - ids)
+            return None if unknown else names.renamed(transcript, given.names, confirm=True)
+
+        changed = names.change(folder, episode, rename)
+        if unknown:
+            raise HTTPException(422, "No such Speaker")
+        names_changed(id)
+        return {"speakers": changed["speakers"]}
 
     @app.post("/api/episodes/{id}/retry")
     def retry(id: str) -> dict:

@@ -41,7 +41,9 @@ def system_prompt(episode: dict, transcript: dict) -> str:
         f"Episode: {episode['title']}",
         f"Show: {episode['show']}",
         *([f"Published: {date[:4]}-{date[4:6]}-{date[6:8]}"] if len(date) == 8 else []),
-        f"Speakers: {', '.join(names.values())}",
+        f"Speakers: {', '.join(_with_role(s, names) for s in transcript['speakers'])}",
+        "(If the user renames a Speaker during the Chat, a note at the start of their next message says so. Use the"
+        " new name from then on.)",
         "",
         "How to answer:",
         "- Answer from the Transcript only. If it doesn't cover the question, say so plainly.",
@@ -54,6 +56,20 @@ def system_prompt(episode: dict, transcript: dict) -> str:
     ]
     out += [f"[{links.clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
     return "\n".join(out) + "\n"
+
+
+def _renames(heard: dict[str, str], now: dict[str, str]) -> str:
+    """The note that starts a message when Speaker names changed since the AI last heard them, else ""."""
+    changed = [f'"{old}" is now "{now[id]}"' for id, old in heard.items() if id in now and now[id] != old]
+    if not changed:
+        return ""
+    return (f"(Speaker names changed: {'; '.join(dict.fromkeys(changed))}. The Transcript above still has the old"
+            " names; use the new ones from now on.)\n\n")
+
+
+def _with_role(speaker: dict, names: dict[str, str]) -> str:
+    """"Paul Christiano (guest)", or just "Speaker 3"."""
+    return names[speaker["id"]] + (f" ({speaker['role']})" if speaker.get("role") else "")
 
 
 def _name(question: str) -> str:
@@ -108,6 +124,7 @@ class _Open:
         self.pending = 0  # questions asked and not yet answered
         self.queued: list[str] = []  # asked while an answer was being written; saved when their turn comes
         self.helper: claude.Helper | None = None
+        self.heard: dict[str, str] | None = None  # the Speaker names the AI knows once the question is asked
         self.draft: dict | None = None  # {status, text} while answering
 
 
@@ -210,6 +227,17 @@ class Chats:
         (folder / "kept.md").write_text(kept_markdown(kept, episode, names))
         self._events.publish("kept", {"episode": episode["id"], "kept": [_shown(k, names) for k in reversed(kept)]})
 
+    def names_changed(self, id: str) -> None:
+        """Speaker names changed: kept.md is rewritten, and the web app gets the Kept answers and Chats with the new
+        names. (Chat twins hold no Speaker names, so they stay. Each Chat's AI is told of the change at the start of
+        its next question.)"""
+        with self._writing:
+            folder, episode = self._episode(id)
+            if (folder / "kept.json").exists():
+                self._save_kept(folder, self._kept(folder), episode)
+        for chat in self.all(id):
+            self._events.publish("chat", {"episode": id, "chat": chat})
+
     def _names(self, folder: Path) -> dict[str, str]:
         """Speaker id → name as it is now (a rename changes only transcript.json). Read again only when it changes."""
         path = folder / "transcript.json"
@@ -264,14 +292,18 @@ class Chats:
         self._events.publish("chat", {"episode": id, "chat": out})
         return out
 
-    def _add(self, id: str, chat_id: str, message: dict | None, session_id: str | None = None) -> dict:
-        """Add a message to a Chat's file (read, change, write, all under one lock) and give back the Chat."""
+    def _add(self, id: str, chat_id: str, message: dict | None, session_id: str | None = None,
+             heard: dict[str, str] | None = None) -> dict:
+        """Add a message to a Chat's file (read, change, write, all under one lock) and give back the Chat.
+        `heard`: the Speaker names its AI now knows."""
         with self._writing:
             folder, episode = self._episode(id)
             path, chat = self._find(folder, chat_id)
             if message:
                 chat["messages"].append(message)
                 chat["session_id"] = session_id or chat["session_id"]
+                if heard is not None:
+                    chat["names"] = heard
                 self._save(path, chat, episode)
             return chat
 
@@ -300,7 +332,8 @@ class Chats:
                     raise
                 except Exception as error:  # never leave the Chat stuck "answering"
                     message = _broke("Claude couldn't answer.", "Ask again in a moment.", repr(error))
-                chat = self._add(id, chat_id, message, state.helper.session_id if state.helper else None)
+                chat = self._add(id, chat_id, message, state.helper.session_id if state.helper else None,
+                                 None if message.get("error") else state.heard)
             except NotFound:
                 chat = None  # deleted meanwhile
             except OSError:
@@ -318,11 +351,19 @@ class Chats:
             self._events.publish("chat_draft", {"episode": id, "chat": chat_id} | state.draft)
 
         def ask(resume: bool = True) -> claude.Reply:
+            folder, _ = self._episode(id)
+            _, chat = self._find(folder, chat_id)
+            names = self._names(folder)
+            fresh = not (state.helper and state.helper.alive()) and not (resume and chat["session_id"])
+            # A new session's system prompt has the names as they are now. An ongoing or resumed one keeps its first
+            # system prompt (`--resume` ignores a new one), so a rename since is told in the message itself.
+            told = "" if fresh else _renames(chat.get("names") or names, names)
+            state.heard = names
             if not state.helper or not state.helper.alive():
                 show("Opening Claude…")
                 state.helper = self._start_helper(id, chat_id, resume)
             show("Reading the Transcript…")
-            return state.helper.ask(text, lambda said: show("Writing…", links.draft(said)))
+            return state.helper.ask(told + text, lambda said: show("Writing…", links.draft(said)))
 
         try:
             try:
