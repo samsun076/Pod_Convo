@@ -3,6 +3,7 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.error
 
 import httpx
 import pytest
@@ -75,12 +76,23 @@ def episode_folder(tmp_path):
 
 
 @pytest.fixture
-def server(tmp_path, ytdlp, episode_folder):
+def missing_thumbnails() -> set[str]:
+    """Thumbnail URLs that answer 404, like YouTube does for videos with no HD picture."""
+    return set()
+
+
+@pytest.fixture
+def server(tmp_path, ytdlp, episode_folder, missing_thumbnails):
     """A real Pod_Convo server on 127.0.0.1, with a temp settings folder and a fake YouTube."""
     settings_dir = tmp_path / "Application Support"
     settings_dir.mkdir()
     (settings_dir / "settings.json").write_text(json.dumps({"episode_folder": str(episode_folder)}))
-    youtube = YouTube(run=ytdlp, download=lambda url: b"\xff\xd8 jpeg from " + url.encode())
+    def download(url: str) -> bytes:
+        if url in missing_thumbnails:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        return b"\xff\xd8 jpeg from " + url.encode()
+
+    youtube = YouTube(run=ytdlp, download=download)
     port = _free_port()
     app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube)
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))

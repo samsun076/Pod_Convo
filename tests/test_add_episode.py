@@ -162,3 +162,26 @@ def test_an_episode_and_its_thumbnail_can_be_fetched(opened):
     thumb = client.get("/api/episodes/1bR0gtecoHU/thumbnail.jpg")
     assert (thumb.status_code, thumb.headers["content-type"]) == (200, "image/jpeg")
     assert client.get("/api/episodes/nopenopenop").status_code == 404
+
+
+def test_a_video_with_no_hd_thumbnail_falls_back_to_hqdefault(opened, ytdlp, missing_thumbnails, episode_folder):
+    _, client = opened
+    hd = [f"https://i.ytimg.com/vi/jNQXAC9IVRw/{name}.jpg" for name in ("maxresdefault", "hq720", "sddefault", "mqdefault")]
+    missing_thumbnails.update(hd)
+    ytdlp.answers["jNQXAC9IVRw"] = video(
+        "jNQXAC9IVRw", thumbnails=[{"url": url, "preference": -i} for i, url in enumerate(hd)]
+    )
+    assert add(client, "https://youtu.be/jNQXAC9IVRw").status_code == 201
+    [thumbnail] = episode_folder.glob("*/*/thumbnail.jpg")
+    assert thumbnail.read_bytes() == b"\xff\xd8 jpeg from https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg"
+
+
+def test_a_broken_episode_json_is_skipped_and_home_still_lists_the_rest(opened, episode_folder):
+    _, client = opened
+    add(client, "https://youtu.be/1bR0gtecoHU")
+    broken = episode_folder / "Some Show" / "half made"
+    broken.mkdir(parents=True)
+    (broken / "episode.json").write_text(json.dumps({"id": "abcdefghijk"}))  # valid JSON, keys missing
+    listed = client.get("/api/episodes")
+    assert listed.status_code == 200
+    assert [e["id"] for e in listed.json()["episodes"]] == ["1bR0gtecoHU"]

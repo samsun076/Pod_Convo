@@ -103,8 +103,10 @@ class YouTube:
         """The best JPEG thumbnail, or None if YouTube won't give one."""
         jpegs = [t for t in meta.get("thumbnails") or [] if t.get("url", "").split("?")[0].endswith(".jpg")]
         jpegs.sort(key=lambda t: t.get("preference") or 0, reverse=True)
-        urls = [t["url"] for t in jpegs] or [f"https://i.ytimg.com/vi/{meta['id']}/hqdefault.jpg"]
-        for url in urls[:3]:
+        # hqdefault.jpg exists for every video, even ones with no HD picture; it is always the last try.
+        fallback = f"https://i.ytimg.com/vi/{meta['id']}/hqdefault.jpg"
+        urls = list(dict.fromkeys([t["url"] for t in jpegs] + [fallback]))
+        for url in urls:
             try:
                 return self._download(url)
             except OSError:

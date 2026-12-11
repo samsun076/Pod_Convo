@@ -8,6 +8,7 @@ from pathlib import Path
 UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 MAX_NAME = 120  # characters of title in a folder name; keeps whole paths well under macOS limits
 NOT_ENGLISH = "Made for English. This Transcript may be rough."
+CARD_KEYS = {"id", "title", "show", "duration", "status"}  # what an episode.json needs to show a card
 
 
 def safe_name(text: str, limit: int = MAX_NAME) -> str:
@@ -52,9 +53,11 @@ class Library:
         for path in self.root.glob("*/*/episode.json"):
             try:
                 episode = json.loads(path.read_text())
-                found.append((path.parent, episode))
             except (OSError, ValueError):
                 continue  # half-copied or hand-broken folder: skip it
+            if not isinstance(episode, dict) or not CARD_KEYS <= episode.keys():
+                continue  # valid JSON but not a whole Episode: skip it too
+            found.append((path.parent, episode))
         found.sort(key=lambda item: item[1].get("added", ""), reverse=True)
         return found
 
