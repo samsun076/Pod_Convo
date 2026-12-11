@@ -1,0 +1,181 @@
+/*
+ * Pod_Convo theme · look D ("Mix").
+ * THE one file for every colour, font, size and spacing. Light and dark both live here.
+ * Values copied from prototypes/final-look.prototype.html?variant=D (branch prototype/look-and-feel).
+ * Components use only the Tailwind names mapped at the bottom (bg-background, text-hero, h-paste…).
+ */
+
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
+@import "@fontsource/inter-tight/latin-600.css";
+@import "@fontsource/inter-tight/latin-700.css";
+@import "@fontsource/inter-tight/latin-800.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+
+/* ── Light ─────────────────────────────────────────── */
+:root {
+  --bg: #fafafa;
+  --bg2: #f2f2f4;
+  --card: #fff;
+  --card2: #f0f0f2;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: rgba(0, 0, 0, 0.14);
+  --ink: #0c0c0e;
+  --muted: #66666f;
+  --dim: #a5a5ad;
+  --accent: #f04a24;
+  --on: #fff;
+  --soft: rgba(240, 74, 36, 0.09);
+  --chip: rgba(240, 74, 36, 0.09);
+  --chip-ink: #c2381a;
+  --red: #e11d48;
+  --redsoft: rgba(225, 29, 72, 0.08);
+  --amber: #c27c0e;
+  --green: #15803d;
+  --pop: #fff;
+  --glass: rgba(255, 255, 255, 0.7);
+  --sh: 0 0 0 1px var(--line);
+  color-scheme: light;
+}
+
+/* ── Dark (look D's home theme) ────────────────────── */
+.dark {
+  --bg: #0a0a0b;
+  --bg2: #0f0f11;
+  --card: #141416;
+  --card2: #1c1c1f;
+  --line: rgba(255, 255, 255, 0.07);
+  --line2: rgba(255, 255, 255, 0.13);
+  --ink: #f2f2f3;
+  --muted: #8d8d96;
+  --dim: #56565e;
+  --accent: #ff5c39;
+  --on: #fff;
+  --soft: rgba(255, 92, 57, 0.13);
+  --chip: rgba(255, 92, 57, 0.12);
+  --chip-ink: #ffab97;
+  --red: #ff4d5e;
+  --redsoft: rgba(255, 77, 94, 0.12);
+  --amber: #ffbb3d;
+  --green: #3ddc84;
+  --pop: #1a1a1d;
+  --glass: rgba(18, 18, 20, 0.72);
+  --sh: 0 0 0 1px var(--line);
+  color-scheme: dark;
+}
+
+/* ── shadcn/ui names, pointed at the look D colours ── */
+:root {
+  --radius: 10px;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover: var(--pop);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--on);
+  --secondary: var(--card2);
+  --secondary-foreground: var(--ink);
+  --muted-bg: var(--card2);
+  --muted-foreground: var(--muted);
+  --accent-bg: var(--card2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red);
+  --border: var(--line);
+  --input: var(--line2);
+  --ring: var(--accent);
+}
+
+/* ── Tailwind tokens ───────────────────────────────── */
+@theme inline {
+  /* colours (shadcn names) */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted-bg);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-bg);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* colours (look D extras) */
+  --color-bg2: var(--bg2);
+  --color-card2: var(--card2);
+  --color-line-strong: var(--line2);
+  --color-dim: var(--dim);
+  --color-soft: var(--soft);
+  --color-chip: var(--chip);
+  --color-chip-foreground: var(--chip-ink);
+  --color-red-soft: var(--redsoft);
+  --color-amber: var(--amber);
+  --color-green: var(--green);
+  --color-glass: var(--glass);
+
+  /* fonts */
+  --font-sans: "Inter", -apple-system, system-ui, sans-serif;
+  --font-display: "Inter Tight", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* type sizes */
+  --text-ui: 13.5px;
+  --text-ui--line-height: 1.5;
+  --text-read: 15.5px;
+  --text-read--line-height: 1.62;
+  --text-hero: 46px;
+  --text-hero--line-height: 1.02;
+  --text-hero--letter-spacing: -0.035em;
+  --text-hero--font-weight: 800;
+  --text-paste: 17px;
+  --text-button: 13px;
+  --text-hint: 12px;
+
+  /* radius */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius); /* 10px: buttons */
+  --radius-xl: 16px; /* panels, cards */
+  --radius-pill: 99px;
+
+  /* spacing and sizes */
+  --spacing: 0.25rem; /* Tailwind's 4px step (p-4 = 16px) */
+  --spacing-page-x: 28px;
+  --spacing-hero-top: 40px;
+  --spacing-hero-bottom: 30px;
+  --spacing-hero-gap: 22px;
+  --spacing-paste-height: 64px;
+  --spacing-paste-pad: 8px;
+  --spacing-paste-pad-left: 22px;
+  --spacing-paste-gap: 12px;
+  --spacing-button-height: 32px;
+  --spacing-button-x: 14px;
+  --spacing-button-gap: 7px;
+  --spacing-icon: 18px;
+  --spacing-icon-sm: 15px;
+  --container-page: 1180px;
+  --container-paste: 760px;
+
+  /* effects */
+  --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
+  --blur-glass: 30px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-ui antialiased;
+  }
+}
