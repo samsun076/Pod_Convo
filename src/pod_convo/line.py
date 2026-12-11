@@ -168,10 +168,10 @@ class Line:
             found = self._library().find(id)
             if not found:
                 return None
-            folder, episode = found
-            if self._current == id and self._working is not None:
-                episode = self._working  # the line saves this one whole, so the time goes in it too
+            folder, episode = found  # as last saved (under this lock), never the dict a step may be changing
             episode["opened"] = now()
+            if self._current == id and self._working is not None:
+                self._working["opened"] = episode["opened"]  # the line saves that dict whole, so it keeps the time
             self._save(folder, episode)
             return episode
 

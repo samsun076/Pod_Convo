@@ -12,7 +12,7 @@ type Toast = { kind: 'failed' | 'chat' | 'ready'; episode: Episode }
 
 /**
  * One toast, on any page, when an Episode breaks (spec §12), when its Chat opens (the Transcript is done) and when it
- * is ready (spec §10). Chat and ready aren't toasted in that Episode's own Hub, which shows them already.
+ * is ready (spec §10). None is toasted in that Episode's own Hub, which shows it already.
  */
 export function EpisodeToast() {
   const [toast, setToast] = useState<Toast | null>(null)
@@ -25,7 +25,11 @@ export function EpisodeToast() {
         const before = seen.current.get(episode.id)
         seen.current.set(episode.id, episode.status)
         const here = location.hash === `#/episode/${encodeURIComponent(episode.id)}`
-        if (episode.status === 'failed') return setToast({ kind: 'failed', episode })
+        // Only when it breaks, not when the same failed card comes again (opening its Hub saves it once more).
+        if (episode.status === 'failed') {
+          if (before !== 'failed' && !here) setToast({ kind: 'failed', episode })
+          return
+        }
         // The save right after Find who is speaking: the Transcript is done, so Chat opens.
         if (episode.step === 'speakers' && episode.steps_done.includes('speakers')) {
           if (chatOpened.current.has(episode.id)) return

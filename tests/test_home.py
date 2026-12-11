@@ -66,3 +66,35 @@ def test_new_means_it_finished_while_no_window_was_open_and_is_not_opened_yet(op
         client.post("/api/episodes", json={"link": "https://youtu.be/secondvideo"})
         wait_for(lambda: card(client, "secondvideo")["status"] == "ready")
     assert card(client, "secondvideo")["new"] is False
+
+
+class Held(Step):
+    """One step that waits until the test lets it finish."""
+
+    id = "audio"
+
+    def __init__(self) -> None:
+        import threading
+        self.go = threading.Event()
+
+    def run(self, job) -> None:
+        self.go.wait(5)
+
+
+def test_opening_it_while_it_works_does_not_count_once_it_is_ready(start_server):
+    held = Held()
+    app, base = start_server(steps=[held])
+    import httpx
+    with httpx.Client(base_url=base) as client:
+        client.get(f"/open?code={app.state.codes.new()}")
+        client.post("/api/episodes", json={"link": "https://youtu.be/1bR0gtecoHU"})
+        wait_for(lambda: card(client)["status"] == "working")
+        client.post("/api/episodes/1bR0gtecoHU/opened")  # "Open it now" on the first-Episode Home
+        held.go.set()  # …then it finishes with no window open
+        wait_for(lambda: card(client)["status"] == "ready")
+        ready = card(client)
+        assert ready["opened"] and ready["ready_at"] > ready["opened"]
+        assert ready["new"] is True
+
+        client.post("/api/episodes/1bR0gtecoHU/opened")  # opened since it was ready
+        assert card(client)["new"] is False

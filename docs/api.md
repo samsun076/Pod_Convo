@@ -75,6 +75,7 @@ An **Episode card**:
   "warning": null,
   "added": "2026-12-11T15:02:10+00:00",
   "opened": null,
+  "ready_at": null,
   "show_url": "https://www.youtube.com/channel/UCESLZhusAkFfsNsApnjF_Cg",
   "new": false
 }
@@ -92,7 +93,8 @@ An **Episode card**:
 - `warning` is one line to show on the card, or `null` (e.g. "Made for English. This Transcript may be rough.").
 - `added`: when it was pasted (ISO time, UTC). `opened`: when its Hub was last opened (see `POST /api/episodes/{id}/opened`), or `null` if never.
 - `show_url`: the Show on YouTube (Home's **More from ‹Show›** tile), or `null` if YouTube didn't say.
-- `new`: it became `ready` while no app window was open, and hasn't been opened since (Home shows **New**). The line saves `ready_at` and `finished_away` in `episode.json` when an Episode becomes ready.
+- `ready_at`: when it last became `ready` (ISO time, UTC), or `null`. An `opened` before it (the Hub opened while the Episode was still being made) doesn't count as opened since it was ready: Home still shows it in **Ready for you**.
+- `new`: it became `ready` while no app window was open, and hasn't been opened since then (Home shows **New**). The line saves `ready_at` and `finished_away` in `episode.json` when an Episode becomes ready.
 
 Episodes are processed **one at a time, in paste order** (the line). Get the audio downloads `bestaudio[acodec=opus]/bestaudio` with no re-encode into the Episode folder as `audio.<ext>`. If it fails, the app updates yt-dlp and tries once more by itself; only then is the Episode `failed`.
 

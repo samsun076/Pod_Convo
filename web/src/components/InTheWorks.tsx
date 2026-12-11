@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { Progress } from './Progress'
 import { Thumbnail } from './Thumbnail'
 
-/** Home's right half: In the works (working, in line, failed, waiting) and Ready for you (not opened yet). */
+/** Home's right half (also when there is no Pick up beside it): In the works (working, in line, failed, waiting) and Ready for you (not opened yet). */
 export function InTheWorks({
   works,
   ready,
@@ -19,7 +19,7 @@ export function InTheWorks({
   onChange: (episode: Episode) => void
 }) {
   return (
-    <div className="flex flex-col gap-panel-gap rounded-panel bg-glass p-panel shadow-hairline backdrop-blur-glass">
+    <div className="col-start-2 flex flex-col gap-panel-gap rounded-panel bg-glass p-panel shadow-hairline backdrop-blur-glass">
       {works.length > 0 && (
         <Part title="In the works">
           {works.map((episode) => (

@@ -367,3 +367,15 @@ test('a toast says when Chat opens, and another when the Episode is ready', asyn
   expect(await screen.findByText('Ready.')).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent('Ready. Episode lego')
 })
+
+test('an Episode opened while it worked is still Ready for you once it finishes', async () => {
+  library = [
+    card('early', 'Acquired', { opened: '2026-12-10T10:00:00+00:00', ready_at: '2026-12-10T11:00:00+00:00', new: true }),
+    card('after', 'Acquired', { opened: '2026-12-10T12:00:00+00:00', ready_at: '2026-12-10T11:00:00+00:00' }),
+  ]
+  render(<App />)
+  const ready = await screen.findByRole('region', { name: 'Ready for you' })
+  expect(within(ready).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+    expect.stringMatching(/Episode early.*Finished while you were away/),
+  ])
+})

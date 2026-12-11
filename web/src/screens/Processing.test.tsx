@@ -165,3 +165,17 @@ test('one toast fires when an Episode breaks, on any page', async () => {
   fireEvent.click(within(toast).getByRole('button', { name: 'Open it' }))
   expect(location.hash).toBe('#/episode/1bR0gtecoHU')
 })
+
+test('opening a failed Episode does not toast it again, in its Hub or back Home', async () => {
+  library = [failed, done]
+  location.hash = '#/episode/1bR0gtecoHU'
+  render(<App />)
+  await screen.findByRole('button', { name: 'Cancel' })
+  emit('episode', failed) // the Hub said it was opened: the same failed card comes back
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+  location.hash = ''
+  await screen.findByRole('article', { name: base.title })
+  emit('episode', failed)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})

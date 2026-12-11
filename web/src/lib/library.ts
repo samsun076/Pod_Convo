@@ -33,9 +33,9 @@ export function inTheWorks(episodes: Episode[]): Episode[] {
     )
 }
 
-/** Ready for you: finished and not opened yet. */
+/** Ready for you: finished and not opened since (an open while it was still working doesn't count). */
 export function readyForYou(episodes: Episode[]): Episode[] {
-  return episodes.filter((e) => e.status === 'ready' && !e.opened)
+  return episodes.filter((e) => e.status === 'ready' && !(e.opened && (!e.ready_at || e.opened >= e.ready_at)))
 }
 
 /** Pick up where you left off: the Episode opened last, if any was. */

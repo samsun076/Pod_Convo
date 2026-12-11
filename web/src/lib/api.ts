@@ -24,6 +24,8 @@ export type Episode = {
   added?: string | null
   /** When its Hub was last opened (ISO time), or null if never. */
   opened?: string | null
+  /** When it last became ready (ISO time). */
+  ready_at?: string | null
   /** The Show on YouTube, if YouTube said. */
   show_url?: string | null
   /** Finished while no window was open, and not opened since. */
