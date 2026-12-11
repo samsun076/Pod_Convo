@@ -217,6 +217,41 @@ def speech() -> FakeSpeech:
     return FakeSpeech()
 
 
+class FakeLabeller:
+    """Stands in for the speaker-label helper run with one model. Gives back `labels`, or fails with `error`.
+    In RAW, "Welcome back." is one Speaker and "Today we talk." another."""
+
+    def __init__(self, model: str) -> None:
+        self.model = model
+        self.labels = {"model": f"{model}-offline", "speakers": ["S1", "S2"], "turns": [
+            {"start": 0.0, "end": 2.2, "speaker": "S1"}, {"start": 2.2, "end": 4.0, "speaker": "S2"}]}
+        self.error: str | None = None
+        self.held = False  # hang until stopped
+        self.heard: list = []  # the audio files it was given
+
+    def label(self, audio, stop) -> dict:
+        self.heard.append(audio)
+        assert audio.is_file()
+        if self.held:
+            stop.wait(10)
+        if stop.is_set():
+            raise EngineStopped()
+        if self.error:
+            raise EngineFailed(self.error)
+        return self.labels
+
+
+class FakeSpeakers:
+    def __init__(self) -> None:
+        self.main = FakeLabeller("nemotron")
+        self.fallback = FakeLabeller("community-1")
+
+
+@pytest.fixture
+def speakers() -> FakeSpeakers:
+    return FakeSpeakers()
+
+
 @pytest.fixture
 def mac(tmp_path) -> FakeMac:
     return FakeMac(tmp_path / "Trash")
@@ -237,8 +272,9 @@ def settings_dir(tmp_path, episode_folder):
 
 
 @pytest.fixture
-def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech):
-    """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac and speech engines). `start.stop()` stops it."""
+def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech, speakers):
+    """Starts a real Pod_Convo server on 127.0.0.1 (temp settings, fake YouTube, Mac, speech engines and speaker-label
+    helper). `start.stop()` stops it."""
     running = []
 
     def download(url: str) -> bytes:
@@ -250,7 +286,8 @@ def start_server(settings_dir, ytdlp, missing_thumbnails, mac, steps, speech):
         youtube = YouTube(run=ytdlp, download=download, stream=ytdlp.stream, update=ytdlp.update)
         port = _free_port()
         app = create_app(token=TOKEN, port=port, settings_dir=settings_dir, youtube=youtube, mac=mac, steps=steps,
-                         speech=lambda: (speech.main, speech.fallback))
+                         speech=lambda: (speech.main, speech.fallback),
+                         speakers_slot=lambda: (speakers.main, speakers.fallback))
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
         thread = threading.Thread(target=srv.run, daemon=True)
         thread.start()

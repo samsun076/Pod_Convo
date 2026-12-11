@@ -83,12 +83,19 @@ Episodes are processed **one at a time, in paste order** (the line). Get the aud
 
 Make the Transcript (`transcript`) runs local speech-to-text (Cohere Transcribe 2 Nano via mlx-audio, `verbatim`; Best = the 2B model, `"transcript_quality": "best"` in `settings.json`). Models download on first use into `<settings folder>/models/`. If the main engine fails, the hidden fallback (mlx-whisper large-v3-turbo) runs silently; only if both fail is the Episode `failed` ("Pod_Convo couldn't make the Transcript."). It writes into the Episode folder:
 - `raw/speech-to-text.json`: the engine's own output (segments with word times).
-- `transcript.json`: `{ "speakers": [ {"id": "S1", "name": null, "role": null, "confirmed": false} ], "lines": [ {"speaker": "S1", "start": 0.0, "end": 21.4, "text": "…", "words": [ {"text": "Welcome", "start": 0.0, "end": 0.4}, … ] }, … ] }`. Built from words; a new line (paragraph) at a sentence end followed by a ≥1 s pause, or a ≥0.3 s pause once the paragraph is 30 s long. One Speaker until Find who is speaking runs.
+- `transcript.json`: `{ "speakers": [ {"id": "S1", "name": null, "role": null, "confirmed": false} ], "lines": [ {"speaker": "S1", "start": 0.0, "end": 21.4, "text": "…", "words": [ {"text": "Welcome", "start": 0.0, "end": 0.4}, … ] }, … ] }`. Built from words and cleaned (see Find who is speaking below); a new line (paragraph) at every Speaker change, and at a sentence end followed by a ≥1 s pause, or a ≥0.3 s pause once the paragraph is 30 s long. One Speaker until Find who is speaking runs.
 - `.transcript-so-far.json` (only while it runs): the same shape as `transcript.json`, built from what has been heard so far (Cohere reports each 35 s window as it goes; the Whisper fallback only at the end). Removed once `transcript.json` is written.
 - `transcript.md`: the readable twin; each paragraph starts with a link `[hh:mm:ss](https://www.youtube.com/watch?v=<id>&t=<s>s)`.
 - `episode.json` gains `"models": {"speech_to_text": "<model repo>"}` and `"timings": {"transcript": <seconds>}`.
 
 Debug only: start the server with `POD_CONVO_FAIL_SPEECH=1` to make the main engine fail, so the fallback runs.
+
+Find who is speaking (`speakers`) runs the speaker-label helper (Nemotron 3 offline; the helper switches to community-1 by itself if Nemotron 3 fails, and if the whole run breaks the app tries community-1 silently). Only if both fail is the Episode `failed` ("Pod_Convo couldn't find who is speaking."); if the helper itself can't be downloaded, "Pod_Convo couldn't download its speaker-label helper." (or it waits for the internet). Then the Transcript is rebuilt from the words in `raw/speech-to-text.json`:
+- each word gets the Speaker who talks most during it; a word in no turn takes the nearest one; 1–2 words flipped to another Speaker in the middle of a sentence go back (a short reply like "Yeah." stays);
+- at most 8 Speakers; one with under 1 min of talk (or under 5% of all talk, for short Episodes) is merged into the nearest Speaker; Speakers are numbered `S1`, `S2`… in the order they first speak;
+- clean-up, fixed rules, words never reworded and each kept word keeps its own time: fillers (`um, uh, uhm, er, erm, hmm, mm, mhm`) dropped with the commas and capitals around them fixed; a word said exactly twice in a row merged (not 3+ times, not on-purpose repeats like "no, no", "very, very"); fake full stops and capitals at Cohere's 35 s window edges mended; a Speaker cut off mid-sentence ends with "—" and the next Speaker starts with a capital.
+
+It writes `raw/speaker-labels.json` (the helper's output: `{model, speakers, turns: [{start, end, speaker}], fallback_reason?}`), rewrites `transcript.json` (now with every Speaker in `speakers`) and `transcript.md`, and adds `"speaker_labels": "<model>"` to `models` and `"speakers"` to `timings` in `episode.json`. The Transcript is then **done**: `episode.json` gets `"transcript_done": true` (so `can_cancel` turns `false`), and the audio file is deleted (its `audio` key goes too).
 
 ### `POST /api/episodes`
 Add an Episode from a pasted link. Body: `{ "link": "<pasted text>", "long_ok": false }`. Checks the link and fetches metadata only (the app's own yt-dlp, `--skip-download`), which takes a few seconds.
@@ -125,7 +132,7 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 }
 ```
 
-- `done`: `true` once Make the Transcript has finished.
+- `done`: `true` once the Transcript is done: words, Speakers and clean-up (after Find who is speaking). Until then the lines may change.
 - `lines`: one per paragraph, in order. Times in seconds. No word times here (they stay in `transcript.json`).
 - Before any words: `{ "done": false, "speakers": [], "lines": [] }`.
 - A `name` of `null` shows as "Speaker 1", "Speaker 2"… in list order.

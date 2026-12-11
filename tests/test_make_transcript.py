@@ -18,11 +18,18 @@ def episode_dir(episode_folder, id):
     return folder
 
 
-def test_the_transcript_is_made_from_the_audio_and_saved_with_the_raw_engine_output(opened, speech, episode_folder):
-    _, client = opened
+def until_speakers(client, speakers) -> None:
+    """Add the Episode and let it run until Find who is speaking (held there), so Make the Transcript is done."""
+    speakers.main.held = True
     add(client, "1bR0gtecoHU")
+    wait_for(lambda: status(client, "1bR0gtecoHU")["step"] == "speakers")
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
+
+def test_the_transcript_is_made_from_the_audio_and_saved_with_the_raw_engine_output(opened, speech, speakers,
+                                                                                     episode_folder):
+    _, client = opened
+    until_speakers(client, speakers)
+
     folder = episode_dir(episode_folder, "1bR0gtecoHU")
     assert speech.main.heard == [folder / "audio.webm"]
     assert json.loads((folder / "raw" / "speech-to-text.json").read_text()) == speech.main.raw
@@ -46,12 +53,12 @@ def test_the_card_says_when_the_speech_model_is_downloading_and_how_far(opened, 
     assert (card["step"], card["progress"], card["note"]) == ("transcript", 40, "Downloading the speech model")
 
 
-def test_the_fallback_makes_the_transcript_silently_when_the_main_engine_fails(opened, speech, episode_folder):
+def test_the_fallback_makes_the_transcript_silently_when_the_main_engine_fails(opened, speech, speakers,
+                                                                              episode_folder):
     _, client = opened
     speech.main.error = "Metal: command buffer failed"
-    add(client, "1bR0gtecoHU")
+    until_speakers(client, speakers)
 
-    wait_for(lambda: status(client, "1bR0gtecoHU")["status"] == "ready")
     assert len(speech.fallback.heard) == 1
     assert status(client, "1bR0gtecoHU")["error"] is None
     episode = episode_json(episode_folder, "1bR0gtecoHU")

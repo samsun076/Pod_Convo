@@ -1,11 +1,13 @@
-"""The steps of the line. Later tickets add Find who is speaking and Write the Summary."""
+"""The steps of the line. A later ticket adds Write the Summary."""
 
 import json
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed
+from pod_convo.speakers import HelperDownloadFailed
 from pod_convo.speech import Engine, EngineFailed, EngineStopped
 from pod_convo.transcript import build, markdown
 from pod_convo.updates import Updates
@@ -101,6 +103,68 @@ class MakeTranscript(Step):
             return engine.transcribe(audio, progress, job.cancelled)
         except EngineStopped:
             raise Cancelled() from None
+
+
+COULDNT_LABEL = "Pod_Convo couldn't find who is speaking."
+COULDNT_GET_HELPER = "Pod_Convo couldn't download its speaker-label helper."
+CHECK_INTERNET = "Check your internet connection, then Retry."
+
+
+class Labeller(Protocol):
+    model: str
+
+    def label(self, audio: Path, stop) -> dict:
+        """`{model, speakers, turns: [{start, end, speaker}]}`. Raises EngineFailed, EngineStopped or
+        HelperDownloadFailed."""
+        ...
+
+
+class FindSpeakers(Step):
+    """6.3 Speaker labels, then the Transcript rebuilt from the words with its Speakers and clean-up (6.4).
+
+    Nemotron 3 first (the helper itself falls back to community-1 when Nemotron 3 fails); if the whole helper run
+    breaks, community-1 silently. The helper's own output goes in raw/. Once the Transcript is done, the audio is
+    deleted: Cancel is no longer offered and Chat can use the Transcript.
+    """
+
+    id = "speakers"
+
+    def __init__(self, labellers: Callable[[], tuple[Labeller, Labeller]], online: Callable[[], bool]) -> None:
+        self._labellers = labellers
+        self._online = online
+
+    def run(self, job: Job) -> None:
+        main, fallback = self._labellers()
+        audio = job.folder / job.episode["audio"]
+        started = time.monotonic()
+        try:
+            labels = self._label(main, audio, job)
+        except EngineFailed as first:
+            try:
+                labels = self._label(fallback, audio, job)
+            except EngineFailed as second:
+                details = f"{main.model}:\n{first.details}\n\n{fallback.model} (backup):\n{second.details}"
+                raise StepFailed(COULDNT_LABEL, TRY_AGAIN, details) from None
+        raw = json.loads((job.folder / "raw" / "speech-to-text.json").read_text())
+        transcript = build(raw, labels)
+        _write(job.folder / "raw" / "speaker-labels.json", json.dumps(labels, ensure_ascii=False))
+        _write(job.folder / "transcript.json", json.dumps(transcript, indent=1, ensure_ascii=False))
+        _write(job.folder / "transcript.md", markdown(transcript, job.episode["id"], job.episode["title"]))
+        job.episode.setdefault("models", {})["speaker_labels"] = labels["model"]
+        job.episode.setdefault("timings", {})["speakers"] = round(time.monotonic() - started, 1)
+        job.episode["transcript_done"] = True
+        audio.unlink(missing_ok=True)  # downloaded again (<1 min) if a re-run ever needs it
+        del job.episode["audio"]
+
+    def _label(self, labeller: Labeller, audio: Path, job: Job) -> dict:
+        try:
+            return labeller.label(audio, job.cancelled)
+        except EngineStopped:
+            raise Cancelled() from None
+        except HelperDownloadFailed as failed:
+            if not self._online():
+                raise Offline() from None
+            raise StepFailed(COULDNT_GET_HELPER, CHECK_INTERNET, str(failed)) from None
 
 
 def _write(path: Path, text: str) -> None:

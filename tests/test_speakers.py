@@ -28,7 +28,8 @@ def fake_helper(script: str) -> bytes:
 
 @pytest.fixture
 def github():
-    """A local web server for release files. `github.files[path] = bytes`; `github.hits` counts downloads."""
+    """A local web server for release files. `github.files[path] = bytes`; `github.hits` counts downloads;
+    `github.short = True` sends only half of each file, then hangs up."""
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -40,13 +41,13 @@ def github():
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(body[:len(body) // 2] if server.short else body)
 
         def log_message(self, *args):
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.files, server.hits = {}, 0
+    server.files, server.hits, server.short = {}, 0, False
     server.base = f"http://127.0.0.1:{server.server_address[1]}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
@@ -142,3 +143,18 @@ def test_a_helper_that_fails_is_an_engine_failure_with_its_own_words(github, set
 
     with pytest.raises(EngineFailed, match="Model download failed"):
         engine.label(audio)
+
+
+def test_why_the_helper_fell_back_to_community_1_is_kept():
+    said = ('{"model": "community-1", "fallback_reason": "Nemotron 3 model download failed", "speakers": ["S1"],'
+            ' "turns": [{"start": 0.0, "end": 1.0, "speaker": "S1"}]}')
+
+    assert speakers.parse(said)["fallback_reason"] == "Nemotron 3 model download failed"
+
+
+def test_a_download_cut_off_midway_is_a_helper_download_failure(github, settings_dir):
+    pinned = release(github)
+    github.short = True  # the connection drops before the whole file has come
+
+    with pytest.raises(speakers.HelperDownloadFailed):
+        speakers.helper(settings_dir, pinned)
