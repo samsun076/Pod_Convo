@@ -97,7 +97,7 @@ test('in the Transcript, an Ad break is one folded grey bar; clicking it opens t
   expect(screen.getByText('Go to drinkag1.com slash show.')).toBeInTheDocument()
 })
 
-test('Not an ad turns it back into normal talk and offers Rewrite Summary', async () => {
+test('Not an ad turns it back into normal talk and offers Rewrite Summary right where the bar was', async () => {
   render(<App />)
   fireEvent.click(await screen.findByRole('tab', { name: 'Transcript' }))
 
@@ -106,6 +106,11 @@ test('Not an ad turns it back into normal talk and offers Rewrite Summary', asyn
   expect(await screen.findByText('This Episode is brought to you by AG1.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Ad · 1:50' })).not.toBeInTheDocument()
   expect(asked).toContain(`POST /api/episodes/${ready.id}/ad-breaks/not-an-ad {"start":110}`)
+  const offer = screen.getByRole('status', { name: 'Not an ad' })
+  const before = screen.getByText('Welcome to the show.')
+  const after = screen.getByText('This Episode is brought to you by AG1.')
+  expect(before.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(offer.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Rewrite Summary' }))
   expect(asked).toContain(`POST /api/episodes/${ready.id}/summary/rewrite`)
 })

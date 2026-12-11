@@ -459,3 +459,13 @@ def test_old_versions_are_trimmed_by_when_they_were_last_current_so_one_just_pic
 
     older = client.get(f"/api/episodes/{ID}/summary").json()["older"]
     assert [o["theme"] for o in older] == ["First.", "Third."]  # last current first; "Second." went
+
+
+def test_a_damaged_older_version_file_is_skipped(tmp_path):
+    from pod_convo.summary import older
+    (tmp_path / "old-summaries").mkdir()
+    (tmp_path / "old-summaries" / "broken.json").write_text(json.dumps({"retired": "2026-12-04T10:00:00", "theme": "x"}))
+    (tmp_path / "old-summaries" / "good.json").write_text(json.dumps(
+        {"written": "2026-12-03T10:00:00", "ai": "claude", "theme": "An older take."}))
+
+    assert [o["theme"] for o in older(tmp_path)] == ["An older take."]

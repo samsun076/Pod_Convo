@@ -208,7 +208,8 @@ def overlaps(a: dict, b: dict) -> bool:
 
 def _ad_breaks(given, lines: list[dict], not_ads) -> list[dict]:
     """The AI's Ad breaks as whole Transcript lines, `{start, end}` in seconds: from the line `from` points at to the
-    end of the line `to` points at (or the next line's start, if that comes first). One that points at nothing, or that the user said is not an ad, is dropped."""
+    end of the line `to` points at (or the next line's start, if that comes first). One that points at nothing, or
+    that the user said is not an ad, is dropped."""
     found = []
     for item in given if isinstance(given, list) else []:
         if not isinstance(item, dict):
@@ -434,7 +435,10 @@ def _older(folder: Path) -> list[tuple[Path, dict]]:
     for path in (folder / OLDER).glob("*.json"):
         try:
             made = json.loads(path.read_text())
-            found.append((made.get("retired") or made["written"], made["theme"], path, made))
+            if not all(isinstance(made.get(key), str) for key in ("written", "theme")):
+                continue  # damaged: skipped
+            retired = made.get("retired") if isinstance(made.get("retired"), str) else None
+            found.append((retired or made["written"], made["theme"], path, made))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return [(path, made) for *_, path, made in sorted(found, key=lambda f: f[0], reverse=True)]

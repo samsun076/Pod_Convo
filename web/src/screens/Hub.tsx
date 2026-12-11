@@ -1,5 +1,5 @@
 import { ArrowLeft, Bookmark, Check, ChevronRight, Clock, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
 import { ChatPane } from '@/components/ChatPane'
 import { ErrorDetails } from '@/components/ErrorDetails'
@@ -54,7 +54,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const player = usePlayer(id)
   const [transcript, reloadTranscript] = useTranscript(episode)
   const { summary, older, pick, notAd } = useSummary(episode)
-  const [offerRewrite, setOfferRewrite] = useState(false) // after Not an ad, until Rewrite Summary is pressed
+  // after Not an ad: where that Ad break was, to offer Rewrite Summary there, until it is pressed
+  const [offerAt, setOfferAt] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
   const divider = useDivider()
   const kept = useKept(id)
@@ -224,21 +225,24 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                     player={player}
                     ads={summary?.ad_breaks ?? []}
                     onNotAd={async (start) => {
-                      if (await notAd(start)) setOfferRewrite(true)
+                      if (await notAd(start)) setOfferAt(start)
                     }}
                     offer={
-                      offerRewrite && (
-                        <RewriteOffer
-                          canRewrite={episode.status === 'ready'}
-                          onRewrite={() =>
-                            rewriteSummary(id).then((now) => {
-                              if (!now) return
-                              setEpisode(now)
-                              setOfferRewrite(false)
-                            })
-                          }
-                        />
-                      )
+                      offerAt !== null && {
+                        at: offerAt,
+                        node: (
+                          <RewriteOffer
+                            canRewrite={episode.status === 'ready'}
+                            onRewrite={() =>
+                              rewriteSummary(id).then((now) => {
+                                if (!now) return
+                                setEpisode(now)
+                                setOfferAt(null)
+                              })
+                            }
+                          />
+                        ),
+                      }
                     }
                     bar={
                       <NamesBar
@@ -476,10 +480,12 @@ function TranscriptTab({
   player: Player
   ads: AdBreak[]
   onNotAd: (start: number) => void
-  offer: ReactNode
+  /** Rewrite Summary, offered where the Ad break the user just said is not an ad was (`at`: its start). */
+  offer: { at: number; node: ReactNode } | false
   bar: ReactNode
 }) {
   const playing = currentLine(transcript.lines, player.time)
+  const offerIndex = offer ? transcript.lines.findIndex((line) => line.start >= offer.at) : -1
   const paragraphs = useRef<(HTMLElement | null)[]>([])
   const { jumped } = player
   useEffect(() => {
@@ -493,7 +499,6 @@ function TranscriptTab({
   return (
     <div className="pl-step-x">
       {bar}
-      {offer}
       {stretches(transcript.lines, ads).map((stretch) =>
         stretch.ad ? (
           <AdBar key={`ad-${stretch.ad.start}`} ad={stretch.ad} onNotAd={onNotAd}>
@@ -514,24 +519,26 @@ function TranscriptTab({
 
   function paragraph({ line, index: i }: { line: Line; index: number }) {
     return (
-      <article
-        key={`${line.start}-${i}`}
-        ref={(element) => {
-          paragraphs.current[i] = element
-        }}
-        aria-current={i === playing || undefined}
-        className={cn(
-          'relative mb-para',
-          i === playing &&
-            'before:absolute before:inset-y-0 before:left-current-mark before:w-0.5 before:rounded-pill before:bg-primary',
-        )}
-      >
-        <div className="mb-who flex items-center gap-note-gap text-who font-semibold">
-          <SpeakerMark transcript={transcript} id={line.speaker} />
-          <TimeChip seconds={line.start} player={player} />
-        </div>
-        <p className={cn('text-read', i === playing ? 'text-foreground' : 'text-muted-foreground')}>{line.text}</p>
-      </article>
+      <Fragment key={`${line.start}-${i}`}>
+        {i === offerIndex && offer && offer.node}
+        <article
+          ref={(element) => {
+            paragraphs.current[i] = element
+          }}
+          aria-current={i === playing || undefined}
+          className={cn(
+            'relative mb-para',
+            i === playing &&
+              'before:absolute before:inset-y-0 before:left-current-mark before:w-0.5 before:rounded-pill before:bg-primary',
+          )}
+        >
+          <div className="mb-who flex items-center gap-note-gap text-who font-semibold">
+            <SpeakerMark transcript={transcript} id={line.speaker} />
+            <TimeChip seconds={line.start} player={player} />
+          </div>
+          <p className={cn('text-read', i === playing ? 'text-foreground' : 'text-muted-foreground')}>{line.text}</p>
+        </article>
+      </Fragment>
     )
   }
 }

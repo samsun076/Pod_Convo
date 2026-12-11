@@ -1,4 +1,4 @@
-"""SponsorBlock (spec §6.6 Ad breaks): people-submitted times of paid ads (`sponsor`) and a channel plugging itself
+"""SponsorBlock (spec §6.6 Ad breaks): people-submitted times of paid ads (`sponsor`) and the Show plugging itself
 (`selfpromo`) in YouTube videos. Fetched just before each Summary job, never polled. Only hints: the AI has the
 final say, and no segments never means no ads. Data: CC BY-NC-SA 4.0, https://sponsor.ajay.app/.
 
