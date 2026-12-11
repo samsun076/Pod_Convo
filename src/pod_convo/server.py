@@ -307,9 +307,13 @@ def create_app(
     working = {"in_line", "working", "waiting"}
 
     def busy() -> bool:
-        """Something is working: an Episode in line, working or waiting, or the models downloading."""
-        return (models.state()["state"] == "downloading"
-                or any(episode["status"] in working for _, episode in library().episodes()))
+        """Something is working: an Episode in line, working or waiting (also for a usage limit to lift: it carries on
+        by itself then; not for sign-in or an AI, which need a window), or the models downloading."""
+        def works(episode: dict) -> bool:
+            return episode["status"] in working or (
+                episode["status"] == "waiting_ai" and (episode.get("waiting_for_ai") or {}).get("reason") == "usage_limit")
+
+        return models.state()["state"] == "downloading" or any(works(episode) for _, episode in library().episodes())
 
     app.state.busy = busy
     app.state.idle = Idle(windows=events.listeners, busy=busy)

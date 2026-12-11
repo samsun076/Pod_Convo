@@ -46,7 +46,7 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `models` | `<Models>` (see `GET /api/setup`) | The models download moved on, finished or failed. |
 | `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript (a merge changes its lines too) and the Summary again. Each Chat of the Episode also comes again as a `chat` event. |
 
-Each open stream counts as one open window. The server quits itself after 30 min with no stream open and no Episode in line, working or waiting.
+Each open stream counts as one open window. The server quits itself after 30 min with no stream open, no Episode in line, working or waiting (also waiting for a usage limit to lift; not waiting for sign-in or an AI), and no models downloading.
 
 When the stream drops and the server doesn't answer, the web app shows the full "Pod_Convo stopped." page. It reloads once the server is back: when the stream says `hello` again, or when asking every second gets an answer.
 
