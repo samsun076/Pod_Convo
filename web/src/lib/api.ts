@@ -88,8 +88,8 @@ export async function listProblems(): Promise<Problem[]> {
   return response?.ok ? (await response.json()).problems : []
 }
 
-/** A checked link back to the moment: the Transcript line's start, its Speaker and a short quote from it. */
-export type TimeLink = { time: number; speaker: string; quote: string }
+/** A checked link back to the moment: the Transcript line's start, its Speaker (id, and name as it is now) and a short quote. */
+export type TimeLink = { time: number; speaker_id?: string; speaker: string; quote: string }
 
 /** One message in a Chat. An answer may be cut short by Stop, or have broken. */
 export type ChatMessage = {

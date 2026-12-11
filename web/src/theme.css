@@ -336,6 +336,7 @@
   --spacing-moment-head-gap: 6px;
   --spacing-tip: 10px;
   --spacing-tip-width: 280px;
+  --spacing-tip-edge: 8px; /* how far the hover box keeps from the chip and the window's edges */
   --spacing-kept-gap: 12px;
   --spacing-kept-x: 16px;
   --spacing-kept-y: 14px;

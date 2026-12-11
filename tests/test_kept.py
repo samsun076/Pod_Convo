@@ -27,7 +27,9 @@ def test_keeping_an_answer_writes_kept_json_and_md_and_it_stays_when_its_chat_is
     assert entry["chat"] == chat["id"] and entry["chat_name"] == "What do they say?"
     assert [link["time"] for link in entry["links"]] == [0.0, 2.5]
     [folder] = episode_folder.glob("*/*/")
-    assert json.loads((folder / "kept.json").read_text())["kept"] == [entry]
+    [saved] = json.loads((folder / "kept.json").read_text())["kept"]
+    assert saved["id"] == entry["id"]
+    assert saved["links"][1] == {"time": 2.5, "speaker_id": "S2", "quote": "Today we talk."}  # the id, so a rename shows
     md = (folder / "kept.md").read_text()
     assert "What do they say?" in md
     assert f"[00:00:02](https://www.youtube.com/watch?v={ID}&t=2s)" in md
@@ -60,3 +62,22 @@ def test_only_an_answer_can_be_kept(done, claude):
 
     assert client.post(f"/api/episodes/{ID}/kept", json={"chat": chat["id"], "message": 0}).status_code == 422
     assert client.post(f"/api/episodes/{ID}/kept", json={"chat": "nope", "message": 1}).status_code == 404
+
+
+def test_a_renamed_speaker_shows_with_the_new_name_in_answers_and_kept_answers(done, claude, episode_folder):
+    _, client = done
+    claude.set(answer=ANSWER)
+    ask(client, "What do they say?")
+    chat = answered(client)
+    client.post(f"/api/episodes/{ID}/kept", json={"chat": chat["id"], "message": 1})
+
+    [transcript] = episode_folder.glob("*/*/transcript.json")
+    renamed = json.loads(transcript.read_text())
+    renamed["speakers"][1]["name"] = "Ali"  # a rename changes one spot: the Speaker list (spec §7)
+    transcript.write_text(json.dumps(renamed))
+
+    [entry] = kept(client)
+    assert [link["speaker"] for link in entry["links"]] == ["Speaker 1", "Ali"]
+    assert [m["speaker"] for m in entry["moments"]] == ["Ali", "Speaker 1"]
+    answer = client.get(f"/api/episodes/{ID}/chats").json()["chats"][0]["messages"][1]
+    assert [link["speaker"] for link in answer["links"]] == ["Speaker 1", "Ali"]

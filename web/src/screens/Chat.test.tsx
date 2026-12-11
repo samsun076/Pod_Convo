@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { App } from '../App'
 import type { Chat, Episode, KeptAnswer } from '../lib/api'
 import { FakePlayer, FakeSource, FakeYT } from '../test-fakes'
@@ -256,9 +256,13 @@ test('Stop uses the CLI\'s interrupt; if Claude is still going a few seconds lat
 test('a ▶ chip shows the Speaker and the quote on hover; a click plays there and scrolls the open Transcript', async () => {
   chats = [saved]
   const scrolled: string[] = []
+  const before = Element.prototype.scrollIntoView
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled.push(this.textContent ?? '')
   }
+  onTestFinished(() => {
+    Element.prototype.scrollIntoView = before
+  })
   render(<App />)
   fireEvent.click(await screen.findByRole('tab', { name: 'Transcript' }))
 

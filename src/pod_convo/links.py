@@ -34,32 +34,45 @@ def linked(text: str, url: str) -> str:
     return TIME.sub(lambda match: f"[{clock(seconds(match))}]({url}&t={seconds(match)}s)", text)
 
 
+def named(items: list[dict], names: dict[str, str]) -> list[dict]:
+    """Links or moments as people see them: each with its Speaker's name as it is now."""
+    return [item | {"speaker": names.get(item.get("speaker_id"), item.get("speaker", ""))} for item in items]
+
+
 def draft(text: str) -> str:
     """The answer so far as the user sees it: without the closing list of moments, even half written."""
     return STARTING.sub("", MOMENTS.sub("", text)).rstrip()
 
 
 def check(text: str, transcript: dict) -> tuple[str, list[dict], list[dict]]:
-    """A finished answer → (its text, its links, its moments). Each link and moment is {time, speaker, quote}.
+    """A finished answer → (its text, its links, its moments). Each link and moment is {time, speaker_id, quote}:
+    the Speaker's id, so a rename reaches it (see `named`).
     Every citation in the text becomes the time of the line it points at; one that points at nothing is dropped.
+    A moment's quote is looked for in the whole Transcript, so it also puts right a time with a wrong hour.
     Moments are the AI's own whose quotes are really in the Transcript, topped up from the links, 2–4 of them."""
-    lines, names = transcript["lines"], speaker_names(transcript)
+    lines = transcript["lines"]
     ending = MOMENTS.search(text)
     body = text[:ending.start()] if ending else text
 
     moments: list[dict] = []
-    for row in (ending.group(0).splitlines()[2:] if ending else []):
+    moved: dict[int, int] = {}  # a cited time → the line its quote is really in (the AI may get the hour wrong)
+    rows = ending.group(0).splitlines()[2:] if ending else []
+    said = [_words(line["text"]) for line in lines] if rows else []
+    for row in rows:
         quoted = QUOTE.match(row)
         at = TIME.fullmatch(quoted.group(1)) if quoted else None
-        index = _said(lines, _line(lines, seconds(at)), quoted.group(2)) if at else None
-        if index is not None and all(m["index"] != index for m in moments):
+        index = _said(lines, said, seconds(at), quoted.group(2)) if at else None
+        if index is None:
+            continue
+        moved[seconds(at)] = index
+        if all(m["index"] != index for m in moments):
             moments.append({"index": index, "quote": quoted.group(2).strip()})
 
     links: list[dict] = []
 
     def point(match: re.Match) -> str:  # a citation and the spaces before it
         cited = TIME.search(match.group(0))
-        index = _line(lines, seconds(cited))
+        index = moved.get(seconds(cited), _line(lines, seconds(cited)))
         if index is None:
             return ""
         if all(link["index"] != index for link in links):
@@ -78,8 +91,7 @@ def check(text: str, transcript: dict) -> tuple[str, list[dict], list[dict]]:
 
     def out(index: int) -> dict:
         line = lines[index]
-        return {"time": line["start"], "speaker": names[line["speaker"]],
-                "quote": quotes.get(index) or _excerpt(line["text"])}
+        return {"time": line["start"], "speaker_id": line["speaker"], "quote": quotes.get(index) or _excerpt(line["text"])}
 
     return body, [out(link["index"]) for link in links], [out(m["index"]) for m in moments]
 
@@ -95,15 +107,12 @@ def _line(lines: list[dict], at: int) -> int | None:
     return found if found is not None and at <= lines[found]["end"] + 1 else None
 
 
-def _said(lines: list[dict], index: int | None, quote: str) -> int | None:
-    """The line (the cited one, or one next to it) that really holds `quote`, word for word."""
-    wanted = _words(quote)
-    if index is None or not wanted:
-        return None
-    for near in (index, index - 1, index + 1):
-        if 0 <= near < len(lines) and f" {wanted} " in f" {_words(lines[near]['text'])} ":
-            return near
-    return None
+def _said(lines: list[dict], said: list[str], at: int, quote: str) -> int | None:
+    """The line that really holds `quote`, word for word (`said`: each line's words); if more than one does, the one
+    nearest the cited time `at`. None: it was never said."""
+    wanted = f" {_words(quote)} "
+    found = [i for i, words in enumerate(said) if wanted.strip() and wanted in f" {words} "]
+    return min(found, key=lambda i: abs(lines[i]["start"] - at), default=None)
 
 
 def _words(text: str) -> str:
