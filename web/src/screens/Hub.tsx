@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, Check, Clock, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Bookmark, Check, ChevronRight, Clock, Pencil, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Answer } from '@/components/Answer'
 import { ChatPane } from '@/components/ChatPane'
@@ -15,19 +15,29 @@ import {
   retryEpisode,
   rewriteSummary,
   thumbnailUrl,
+  type AdBreak,
   type AIWait,
   type Episode,
   type YouTubeInfo,
 } from '@/lib/api'
 import { MAX_LEFT, MIN_LEFT, useDivider } from '@/lib/divider'
-import { about, day, estimate, length, resetTime, STEPS, statusText } from '@/lib/format'
+import { about, clock, day, estimate, length, resetTime, STEPS, statusText } from '@/lib/format'
 import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
 import { openHome, openSettings } from '@/lib/route'
 import { useSignIn } from '@/lib/signin'
 import { useSummary } from '@/lib/summary'
-import { currentLine, speakerName, unnamed, useTranscript, type Speaker, type Transcript } from '@/lib/transcript'
+import {
+  currentLine,
+  speakerName,
+  stretches,
+  unnamed,
+  useTranscript,
+  type Line,
+  type Speaker,
+  type Transcript,
+} from '@/lib/transcript'
 import { cn } from '@/lib/utils'
 
 const TABS = ['Summary', 'Transcript', 'Kept'] as const
@@ -43,7 +53,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const [tab, setTab] = useState<Tab>('Summary')
   const player = usePlayer(id)
   const [transcript, reloadTranscript] = useTranscript(episode)
-  const { summary, older, pick } = useSummary(episode)
+  const { summary, older, pick, notAd } = useSummary(episode)
+  const [offerRewrite, setOfferRewrite] = useState(false) // after Not an ad, until Rewrite Summary is pressed
   const [editing, setEditing] = useState(false)
   const divider = useDivider()
   const kept = useKept(id)
@@ -197,7 +208,8 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                         player={player}
                         older={older}
                         canRewrite={episode.status === 'ready'}
-                        rewriting={episode.step === 'summary' && ['in_line', 'working', 'waiting'].includes(episode.status)}
+                        rewriting={episode.step === 'summary' && ['in_line', 'working', 'waiting_ai'].includes(episode.status)}
+                        canPick={!(episode.step === 'summary' && ['in_line', 'working', 'waiting'].includes(episode.status))}
                         onRewrite={() => rewriteSummary(id).then((now) => now && setEpisode(now))}
                         onPick={pick}
                       />
@@ -210,6 +222,24 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
                     episode={episode}
                     transcript={transcript}
                     player={player}
+                    ads={summary?.ad_breaks ?? []}
+                    onNotAd={async (start) => {
+                      if (await notAd(start)) setOfferRewrite(true)
+                    }}
+                    offer={
+                      offerRewrite && (
+                        <RewriteOffer
+                          canRewrite={episode.status === 'ready'}
+                          onRewrite={() =>
+                            rewriteSummary(id).then((now) => {
+                              if (!now) return
+                              setEpisode(now)
+                              setOfferRewrite(false)
+                            })
+                          }
+                        />
+                      )
+                    }
                     bar={
                       <NamesBar
                         transcript={transcript}
@@ -430,16 +460,23 @@ function Steps({ episode }: { episode: Episode }) {
   )
 }
 
-/** Paragraphs with Speaker and start time; click a time to jump there. The playing one is bright. */
+/** Paragraphs with Speaker and start time; click a time to jump there. The playing one is bright. Each Ad break is
+ * one folded grey bar. */
 function TranscriptTab({
   episode,
   transcript,
   player,
+  ads,
+  onNotAd,
+  offer,
   bar,
 }: {
   episode: Episode
   transcript: Transcript
   player: Player
+  ads: AdBreak[]
+  onNotAd: (start: number) => void
+  offer: ReactNode
   bar: ReactNode
 }) {
   const playing = currentLine(transcript.lines, player.time)
@@ -456,32 +493,86 @@ function TranscriptTab({
   return (
     <div className="pl-step-x">
       {bar}
-      {transcript.lines.map((line, i) => (
-        <article
-          key={`${line.start}-${i}`}
-          ref={(element) => {
-            paragraphs.current[i] = element
-          }}
-          aria-current={i === playing || undefined}
-          className={cn(
-            'relative mb-para',
-            i === playing &&
-              'before:absolute before:inset-y-0 before:left-current-mark before:w-0.5 before:rounded-pill before:bg-primary',
-          )}
-        >
-          <div className="mb-who flex items-center gap-note-gap text-who font-semibold">
-            <SpeakerMark transcript={transcript} id={line.speaker} />
-            <TimeChip seconds={line.start} player={player} />
-          </div>
-          <p className={cn('text-read', i === playing ? 'text-foreground' : 'text-muted-foreground')}>{line.text}</p>
-        </article>
-      ))}
+      {offer}
+      {stretches(transcript.lines, ads).map((stretch) =>
+        stretch.ad ? (
+          <AdBar key={`ad-${stretch.ad.start}`} ad={stretch.ad} onNotAd={onNotAd}>
+            {stretch.lines.map(paragraph)}
+          </AdBar>
+        ) : (
+          stretch.lines.map(paragraph)
+        ),
+      )}
       {making && (
         <div className="flex items-center gap-note-gap text-meta text-muted-foreground">
           <span aria-hidden className="size-spinner animate-spin rounded-pill border-2 border-line-strong border-t-primary" />
           Writing more as it goes · {episode.progress ?? 0}%
         </div>
       )}
+    </div>
+  )
+
+  function paragraph({ line, index: i }: { line: Line; index: number }) {
+    return (
+      <article
+        key={`${line.start}-${i}`}
+        ref={(element) => {
+          paragraphs.current[i] = element
+        }}
+        aria-current={i === playing || undefined}
+        className={cn(
+          'relative mb-para',
+          i === playing &&
+            'before:absolute before:inset-y-0 before:left-current-mark before:w-0.5 before:rounded-pill before:bg-primary',
+        )}
+      >
+        <div className="mb-who flex items-center gap-note-gap text-who font-semibold">
+          <SpeakerMark transcript={transcript} id={line.speaker} />
+          <TimeChip seconds={line.start} player={player} />
+        </div>
+        <p className={cn('text-read', i === playing ? 'text-foreground' : 'text-muted-foreground')}>{line.text}</p>
+      </article>
+    )
+  }
+}
+
+/** An Ad break in the Transcript: a folded grey bar "Ad · 1:50". Click it to open the words. **Not an ad** turns it
+ * back into normal talk. */
+function AdBar({ ad, onNotAd, children }: { ad: AdBreak; onNotAd: (start: number) => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mb-para">
+      <div className="flex items-center gap-note-gap rounded-lg px-step-x py-step-y text-meta text-muted-foreground ad-stripes">
+        <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex items-center gap-note-gap">
+          <ChevronRight aria-hidden className={cn('size-icon-sm transition-transform', open && 'rotate-90')} />
+          <span>
+            <b className="font-semibold text-foreground">Ad</b> · {clock(ad.end - ad.start)}
+          </span>
+        </button>
+        <button onClick={() => onNotAd(ad.start)} className="ml-auto font-medium text-primary">
+          Not an ad
+        </button>
+      </div>
+      {open && <div className="mt-para">{children}</div>}
+    </div>
+  )
+}
+
+/** After Not an ad: the Summary was written without that stretch, so offer to write it again. */
+function RewriteOffer({ canRewrite, onRewrite }: { canRewrite: boolean; onRewrite: () => void }) {
+  return (
+    <div
+      role="status"
+      aria-label="Not an ad"
+      className="mb-para flex flex-wrap items-center gap-note-gap rounded-lg bg-soft px-step-x py-step-y text-meta"
+    >
+      <Sparkles aria-hidden className="size-icon-sm shrink-0 text-primary" />
+      <span className="min-w-0 flex-1 text-muted-foreground">
+        It's normal talk now. The Summary was written without it.
+      </span>
+      <Button size="sm" disabled={!canRewrite} onClick={onRewrite} className="h-small-button-height px-small-button-x">
+        Rewrite Summary
+      </Button>
     </div>
   )
 }

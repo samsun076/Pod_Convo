@@ -19,6 +19,7 @@ from pod_convo import claude as claude_cli
 from pod_convo import settings
 from pod_convo import names, speakers, summary
 from pod_convo import speech as speech_slot
+from pod_convo import sponsorblock as sponsorblock_api
 from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
@@ -78,6 +79,10 @@ class SummaryVersion(BaseModel):
     version: str  # an older version, as GET /api/episodes/{id}/summary lists it
 
 
+class AdBreak(BaseModel):
+    start: float  # where the Ad break starts, in seconds, as the Summary gives it
+
+
 class StopHow(BaseModel):
     force: bool = False  # Force stop: kill the helper now
 
@@ -97,9 +102,11 @@ def create_app(
     speech: Callable[[], tuple[Engine, Engine]] | None = None,
     speakers_slot: Callable[[], tuple[Labeller, Labeller]] | None = None,
     claude: str | None = None,
+    sponsorblock: Callable[[str], list[dict]] | None = None,
 ) -> FastAPI:
     """The app. `youtube`, `mac`, `steps`, `speech` (main and fallback speech-to-text engines), `speakers_slot`
-    (main and fallback speaker-label runs) and `claude` (the user's CLI) are the outer edges; tests pass fakes.
+    (main and fallback speaker-label runs), `claude` (the user's CLI) and `sponsorblock` (video id → its segments)
+    are the outer edges; tests pass fakes.
     `steps=[]` runs no line."""
     youtube = youtube or YouTube()
     mac = mac or RealMac()
@@ -132,7 +139,7 @@ def create_app(
             MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir)), get_audio),
             FindSpeakers(speakers_slot or (lambda: speakers.engines(settings_dir)), get_audio),
             GuessNames(ai, names_changed),
-            WriteSummary(ai, settings_dir),
+            WriteSummary(ai, settings_dir, sponsorblock or sponsorblock_api.segments),
         ]
     line = Line(library, steps, events, mac)
 
@@ -275,13 +282,29 @@ def create_app(
         if not found:
             raise HTTPException(404, "No such Episode")
         folder, episode = found
-        if WriteSummary.id not in episode.get("steps_done", []):
-            raise HTTPException(409, "The Summary is being written")
+        if episode.get("step") == WriteSummary.id and episode.get("status") in ("in_line", "working", "waiting"):
+            raise HTTPException(409, "The Summary is being written")  # a failed or waiting Rewrite doesn't block it
         transcript = json.loads((folder / "transcript.json").read_text())
         picked = summary.switch(folder, given.version, transcript, episode)
         if not picked:
             raise HTTPException(404, "No such version")
         return {"summary": summary.shown(picked, transcript), "older": summary.older(folder)}
+
+    @app.post("/api/episodes/{id}/ad-breaks/not-an-ad")
+    def not_an_ad(id: str, given: AdBreak) -> dict:
+        """Not an ad: the Ad break turns back into normal talk. Kept in transcript.json, so it sticks across Rewrites."""
+        found = library().find(id)
+        if not found:
+            raise HTTPException(404, "No such Episode")
+        folder, episode = found
+        made = summary.load(folder)
+        transcript = json.loads((folder / "transcript.json").read_text())
+        ads = summary.ad_breaks(made, transcript) if made else []
+        ad = next((ad for ad in ads if abs(ad["start"] - given.start) < 0.5), None)
+        if not ad:
+            raise HTTPException(404, "No such Ad break")
+        transcript = names.change(folder, episode, lambda now: now | {"not_ads": [*summary.not_ads(now), ad]})
+        return {"summary": summary.shown(made, transcript), "older": summary.older(folder)}
 
     @app.post("/api/episodes/{id}/speakers")
     def name_speakers(id: str, given: SpeakerNames) -> dict:

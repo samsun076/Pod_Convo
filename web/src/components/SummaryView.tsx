@@ -2,7 +2,7 @@ import { ChevronDown, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TimeChip } from '@/components/TimeChip'
 import { Button } from '@/components/ui/button'
-import type { OlderSummary, Summary } from '@/lib/api'
+import type { AdBreak, OlderSummary, Summary } from '@/lib/api'
 import { clock, day, writtenAt } from '@/lib/format'
 import type { Player } from '@/lib/player'
 
@@ -10,15 +10,17 @@ const AI_NAMES: Record<string, string> = { claude: 'Claude' }
 const MENTIONED_SHOWN = 8 // the top ones; the rest behind Show more…
 const MENTIONED_ALL_UP_TO = 10 // …unless there are only this many
 
-/** The 6 parts of an Episode's Summary (spec §6.6). Every ▶ plays that moment. Under them: **Rewrite** (only once
- * the Episode is ready; `rewriting` while it is being written again) and **Older versions**, which makes the one
- * picked the current Summary. */
+/** The 6 parts of an Episode's Summary (spec §6.6), with its Ad breaks as grey blocks in the Topic timeline. Every ▶
+ * plays that moment. Under them: **Rewrite** (only once the Episode is ready; `rewriting` while it is being written
+ * again or waits for an AI) and **Older versions**, which makes the one picked the current Summary (`canPick`: not
+ * while the Summary is being written). */
 export function SummaryView({
   summary,
   player,
   older,
   canRewrite,
   rewriting,
+  canPick,
   onRewrite,
   onPick,
 }: {
@@ -27,6 +29,7 @@ export function SummaryView({
   older: OlderSummary[]
   canRewrite: boolean
   rewriting: boolean
+  canPick: boolean
   onRewrite: () => void
   onPick: (version: string) => void
 }) {
@@ -52,27 +55,13 @@ export function SummaryView({
       </Part>
       <Part title="Topic timeline">
         <ol className="flex flex-col">
-          {summary.topics.map((topic) => (
-            <li
-              key={topic.start}
-              className="group grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y"
-            >
-              <span>
-                <TimeChip seconds={topic.start} player={player} />
-              </span>
-              <span>
-                <b className="text-chapter font-semibold">{topic.title}</b>
-                <span className="ml-note-gap font-mono text-meta text-dim">
-                  {clock(topic.start)}–{clock(topic.end)}
-                </span>
-                {/* Ask about this starts working with many Chats per Episode (a later ticket). */}
-                <button className="ml-note-gap text-meta font-medium text-primary opacity-0 group-hover:opacity-100 focus:opacity-100">
-                  Ask about this
-                </button>
-                {topic.gist && <small className="block text-meta text-muted-foreground">{topic.gist}</small>}
-              </span>
-            </li>
-          ))}
+          {timeline(summary).map((row) =>
+            row.ad ? (
+              <AdRow key={`ad-${row.ad.start}`} ad={row.ad} player={player} />
+            ) : (
+              <TopicRow key={row.topic.start} topic={row.topic} player={player} />
+            ),
+          )}
         </ol>
       </Part>
       {summary.guests.length > 0 && (
@@ -109,9 +98,11 @@ export function SummaryView({
           ))}
         </div>
       </Part>
-      <footer className="flex flex-wrap items-center gap-note-gap border-t border-border pt-kp-y text-meta text-muted-foreground">
-        Written by {AI_NAMES[summary.ai] ?? summary.ai} · {day(summary.written.slice(0, 10)).replace(/, \d+$/, '')}
-        <span className="ml-auto flex gap-acts-gap">
+      <footer className="flex items-center gap-note-gap border-t border-border pt-kp-y text-meta text-muted-foreground">
+        <span className="min-w-0 truncate">
+          Written by {AI_NAMES[summary.ai] ?? summary.ai} · {day(summary.written.slice(0, 10)).replace(/, \d+$/, '')}
+        </span>
+        <span className="ml-auto flex shrink-0 gap-acts-gap">
           <Button
             size="sm"
             variant="secondary"
@@ -122,7 +113,7 @@ export function SummaryView({
             <RotateCw aria-hidden className={rewriting ? 'size-icon-sm animate-spin' : 'size-icon-sm'} />
             {rewriting ? 'Rewriting…' : 'Rewrite'}
           </Button>
-          {older.length > 0 && <OlderVersions older={older} disabled={!canRewrite} onPick={onPick} />}
+          {older.length > 0 && <OlderVersions older={older} disabled={!canPick} onPick={onPick} />}
         </span>
       </footer>
     </div>
@@ -235,6 +226,50 @@ function Mentioned({ items, player }: { items: Summary['mentioned']; player: Pla
         </button>
       )}
     </Part>
+  )
+}
+
+/** The Topics with the Ad breaks between them, as small grey "Ad" blocks, in time order. */
+type Row = { at: number; topic: Summary['topics'][number]; ad: null } | { at: number; topic: null; ad: AdBreak }
+
+function timeline(summary: Summary): Row[] {
+  const rows: Row[] = [
+    ...summary.topics.map((topic) => ({ at: topic.start, topic, ad: null })),
+    ...(summary.ad_breaks ?? []).map((ad) => ({ at: ad.start, topic: null, ad })),
+  ]
+  return rows.sort((a, b) => a.at - b.at || (a.ad ? -1 : 1))
+}
+
+function TopicRow({ topic, player }: { topic: Summary['topics'][number]; player: Player }) {
+  return (
+    <li className="group grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y">
+      <span>
+        <TimeChip seconds={topic.start} player={player} />
+      </span>
+      <span>
+        <b className="text-chapter font-semibold">{topic.title}</b>
+        <span className="ml-note-gap font-mono text-meta text-dim">
+          {clock(topic.start)}–{clock(topic.end)}
+        </span>
+        {/* Ask about this starts working with many Chats per Episode (a later ticket). */}
+        <button className="ml-note-gap text-meta font-medium text-primary opacity-0 group-hover:opacity-100 focus:opacity-100">
+          Ask about this
+        </button>
+        {topic.gist && <small className="block text-meta text-muted-foreground">{topic.gist}</small>}
+      </span>
+    </li>
+  )
+}
+
+/** An Ad break in the Topic timeline: a small grey "Ad" block. */
+function AdRow({ ad, player }: { ad: AdBreak; player: Player }) {
+  return (
+    <li className="grid grid-cols-[var(--spacing-chapter-time)_1fr] items-baseline gap-toast-gap py-chapter-y">
+      <span>
+        <TimeChip seconds={ad.start} player={player} />
+      </span>
+      <span className="text-meta text-dim">Ad · {clock(ad.end - ad.start)}</span>
+    </li>
   )
 }
 

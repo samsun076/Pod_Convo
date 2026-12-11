@@ -48,6 +48,7 @@ const written: Summary = {
   })),
   quotes: [{ text: 'We hand them the keys.', time: 1142, speaker_id: 'S2', speaker: 'Paul' }],
   starters: ['Why would a takeover look boring?', 'What would change his odds?', 'What should labs do first?'],
+  ad_breaks: [],
 }
 const older = { version: '2026-12-03-09-00-00', written: '2026-12-03T09:00:00+00:00', ai: 'claude', theme: 'An older take.' }
 let episode: Episode
@@ -199,4 +200,18 @@ test('a Rewrite that didn\'t come out right says so with Retry, over the Summary
   expect(await screen.findByText('The likeliest way AI goes wrong is a slow handover.')).toBeInTheDocument()
   expect(screen.getByText("The Summary didn't come out right.")).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+})
+
+test('a Rewrite that failed or waits for an AI leaves Older versions working; waiting, it says Rewriting…', async () => {
+  episode = {
+    ...ready,
+    status: 'waiting_ai',
+    step: 'summary',
+    steps_done: ready.steps_done.slice(0, -1),
+    waiting_for_ai: { reason: 'signed_out', details: '', resets_at: null, since: 0 },
+  }
+  render(<App />)
+
+  expect(await screen.findByRole('button', { name: 'Rewriting…' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Older versions · 1' })).toBeEnabled()
 })

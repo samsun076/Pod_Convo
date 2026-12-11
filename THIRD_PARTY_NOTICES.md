@@ -2,6 +2,13 @@
 
 Pod_Convo uses or downloads the software and models below. Each keeps its own licence.
 
+## SponsorBlock data
+
+- What: people-submitted times of sponsor reads and self-promotion in YouTube videos. Fetched at run time (one request per Summary), used only as hints for finding Ad breaks; none of it ships with Pod_Convo.
+- Source: https://sponsor.ajay.app/ (API: https://wiki.sponsor.ajay.app/w/API_Docs)
+- Licence: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+- Credit: Uses SponsorBlock data from https://sponsor.ajay.app/
+
 ## Speaker-label helper (`pod-convo-speakers`)
 
 The helper is built from `helper/` and released on this repo's GitHub releases. The models are not inside it: FluidAudio downloads them from Hugging Face on first run, with no account or token.

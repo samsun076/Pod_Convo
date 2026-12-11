@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from pod_convo import claude, links
+from pod_convo import claude, links, summary
 from pod_convo.events import EventBus
 from pod_convo.library import Library, safe_name
 
@@ -31,8 +31,9 @@ class Locked(Exception):
     """The Transcript isn't done, so Chat isn't open yet."""
 
 
-def system_prompt(episode: dict, transcript: dict) -> str:
-    """What the AI is told before any question: how to answer, then the whole Transcript (Speaker names + times)."""
+def system_prompt(episode: dict, transcript: dict, ad_breaks: list[dict] = ()) -> str:
+    """What the AI is told before any question: how to answer, then the whole Transcript (Speaker names + times),
+    with its Ad breaks marked so the AI skips them unless asked."""
     names = links.speaker_names(transcript)
     date = episode.get("upload_date") or ""
     out = [
@@ -51,10 +52,20 @@ def system_prompt(episode: dict, transcript: dict) -> str:
         "- End with a line saying only \"Moments:\", then your 2 to 4 best moments, one per line: the line's time and"
         " a short quote copied word for word from it, like [00:12:34] \"the exact words\". Skip it if nothing fits.",
         "- Write plain, short paragraphs. No headings, tables or Markdown.",
+        *(["- Skip Ad breaks (marked [Ad break starts] … [Ad break ends]: paid ads and the Show plugging itself)."
+           " Use them only when the user asks about ads or sponsors."] if ad_breaks else []),
         "",
         "Transcript:",
     ]
-    out += [f"[{links.clock(line['start'])}] {names[line['speaker']]}: {line['text']}" for line in transcript["lines"]]
+    in_ad = False
+    for line in transcript["lines"]:
+        now = summary.inside(ad_breaks, line["start"])
+        if now != in_ad:
+            out.append("[Ad break starts]" if now else "[Ad break ends]")
+            in_ad = now
+        out.append(f"[{links.clock(line['start'])}] {names[line['speaker']]}: {line['text']}")
+    if in_ad:
+        out.append("[Ad break ends]")
     return "\n".join(out) + "\n"
 
 
@@ -404,7 +415,8 @@ class Chats:
         transcript = json.loads((folder / "transcript.json").read_text())
         prompt = self._room / f"{chat_id}.md"
         self._room.mkdir(parents=True, exist_ok=True)
-        prompt.write_text(system_prompt(episode, transcript))
+        made = summary.load(folder)
+        prompt.write_text(system_prompt(episode, transcript, summary.ad_breaks(made, transcript) if made else []))
         return claude.Helper(cli, self._room, prompt, resume=chat["session_id"] if resume else None)
 
     # ── files ──

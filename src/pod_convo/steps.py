@@ -294,13 +294,14 @@ PRESS_RETRY = "Press Retry to write it again."
 class WriteSummary(Step):
     """6.6 Write the Summary: one AI job, after the names. The reply is checked (see summary.checked); bad output is
     tried once more without a word, then the Episode shows "The Summary didn't come out right." with Retry. With no
-    AI it waits, like the names. Saved as summary.json + summary.md; a Rewrite runs it again, and the Summary it
-    replaces goes into old-summaries/ (3 versions in all)."""
+    AI it waits, like the names. The same job finds the Ad breaks, with SponsorBlock's segments as hints. Saved as
+    summary.json + summary.md; a Rewrite runs it again, and the Summary it replaces goes into old-summaries/ (3
+    versions in all)."""
 
     id = "summary"
 
-    def __init__(self, ai: AI, settings_dir: Path) -> None:
-        self._ai, self._settings_dir = ai, settings_dir
+    def __init__(self, ai: AI, settings_dir: Path, sponsorblock: Callable[[str], list[dict]]) -> None:
+        self._ai, self._settings_dir, self._sponsorblock = ai, settings_dir, sponsorblock
 
     def ready_again(self, wait: dict) -> bool:
         return self._ai.ready_again(wait)
@@ -309,7 +310,8 @@ class WriteSummary(Step):
         transcript = json.loads((job.folder / "transcript.json").read_text())
         raw = json.loads((job.folder / "raw" / "speech-to-text.json").read_text())
         instructions = summary.instructions(self._settings_dir)
-        asked = summary.question(job.episode, transcript)
+        hints = self._sponsorblock(job.episode["id"])  # fetched just before each job (and so each Rewrite)
+        asked = summary.question(job.episode, transcript, hints)
         started = time.monotonic()
         problems = []
         for _ in range(2):  # one silent retry
@@ -322,7 +324,8 @@ class WriteSummary(Step):
                 problems.append(reply.error or f"No answer after {SUMMARY_SECONDS // 60} min.")
                 continue
             try:
-                made = summary.checked(reply.text, transcript, raw, job.episode.get("description") or "")
+                made = summary.checked(reply.text, transcript, raw, job.episode.get("description") or "",
+                                       summary.not_ads(transcript))
             except summary.BadOutput as bad:
                 problems.append(f"{bad}\n\n{reply.text}")
                 continue
