@@ -90,6 +90,7 @@ Extra rules:
 - If you stop a server, stop only the one you started, by its PID (never a broad pkill).
 - Use temp settings and Episode folders, never Dave's real data. Avoid leaving test folders in Dave's Trash.
 - Browser: only the automation Chrome (~/.chrome-automation, port 9222) or your own --user-data-dir, never Dave's Chrome. Close every tab you opened before you report. Don't leave videos playing.
+- Other workers may run at the same time. Give browser-harness your own daemon name (BU_NAME=<your workspace name>, never `auto` or the default) and only touch tabs you opened.
 - No AppleScript/JXA driving Terminal, Chrome or other apps: it raises macOS permission prompts nobody can answer.
 - Dave is signed in to `claude` and `codex`. A few short real questions are fine. Never sign him out; never edit his real ~/.claude or ~/.codex settings, hooks, CLAUDE.md or memory. Use a throwaway CLAUDE_CONFIG_DIR / CODEX_HOME or a fake CLI for signed-out and destructive tests.
 - The repo is public. Never put secrets, tokens or personal data in commits, issues or logs.
