@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from '../App'
-import type { Episode } from '../lib/api'
+import type { Episode, Summary } from '../lib/api'
 import { FakePlayer, FakeYT } from '../test-fakes'
 
 /** Stands in for the server (the network edge). */
@@ -37,10 +37,12 @@ const found = {
   ],
 }
 let searched: string[]
+let summary: Summary | null
 let scrolledTo: string[]
 
 beforeEach(() => {
   searched = []
+  summary = null
   scrolledTo = []
   FakePlayer.made = []
   localStorage.clear()
@@ -59,6 +61,7 @@ beforeEach(() => {
     if (url === '/api/problems') return reply({ problems: [] })
     if (url === '/api/episodes') return reply({ episodes: [episode] })
     if (url === `/api/episodes/${episode.id}`) return reply({ episode, youtube: null })
+    if (url === `/api/episodes/${episode.id}/summary` && summary) return reply({ summary, older: [] })
     if (url === `/api/episodes/${episode.id}/transcript`) return reply({ done: true, speakers: [], lines })
     return new Response('{}', { status: 404 })
   })
@@ -119,4 +122,28 @@ test('clicking an Episode opens its Hub', async () => {
 
   expect(await screen.findByRole('heading', { level: 1, name: episode.title })).toBeInTheDocument()
   expect(screen.getByRole('tab', { name: 'Summary', selected: true })).toBeInTheDocument()
+})
+
+test('a line inside an Ad break: the Ad break opens and the Transcript scrolls to the line', async () => {
+  summary = {
+    written: '2026-12-04T10:00:00+00:00',
+    ai: 'claude',
+    theme: 'A theme.',
+    key_points: [],
+    topics: [],
+    guests: [],
+    mentioned: [],
+    quotes: [],
+    starters: ['A?', 'B?', 'C?'],
+    ad_breaks: [{ start: 41, end: 80 }],
+  }
+  render(<App />)
+  const dialog = await search('boring')
+  fireEvent.click(await within(dialog).findByRole('button', { name: /pretty boring/ }))
+
+  await screen.findByText('Honestly, I think it looks pretty boring.')
+  await act(async () => {})
+  expect(screen.getByRole('button', { expanded: true })).toHaveTextContent('Ad')
+  expect(FakePlayer.made.at(-1)?.seeks).toEqual([41])
+  expect(scrolledTo.at(-1)).toContain('Honestly, I think it looks pretty boring.')
 })

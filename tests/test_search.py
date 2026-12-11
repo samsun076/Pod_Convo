@@ -2,8 +2,10 @@
 
 import json
 import time
+import tracemalloc
 
 from pod_convo.library import Library
+from pod_convo.search import Search
 
 
 def put(episode_folder, id, title, show, lines, names=None, words=()):
@@ -68,3 +70,21 @@ def test_search_is_quick_with_50_long_episodes(opened, episode_folder):
         found = search(client, "nobody knows part 199")
         assert time.monotonic() - began < 1
         assert len(found) == 50 and found[0]["lines"][0]["start"] == 199 * 30.0
+
+
+def test_search_keeps_only_what_it_needs_in_memory(tmp_path):
+    """Word times are most of a transcript.json; Search keeps only each line's start, Speaker and text."""
+    for n in range(5):
+        lines = [("S1", i * 30.0, f"Line {i} of the talk.") for i in range(200)]
+        put(tmp_path, f"episode{n:04d}", f"Episode {n}", "Some Show", lines,
+            words=[{"text": "word", "start": 0.0, "end": 0.1}] * 60)
+    find = Search()
+
+    tracemalloc.start()
+    try:
+        assert len(find(Library(tmp_path), "talk")) == 5
+        kept, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert kept < 2_000_000  # 1,000 lines; their 60,000 word times would take ~15 MB

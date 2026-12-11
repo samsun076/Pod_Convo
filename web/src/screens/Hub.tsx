@@ -537,6 +537,7 @@ function TranscriptTab({
   const offerIndex = offer ? transcript.lines.findIndex((line) => line.start >= offer.at) : -1
   const paragraphs = useRef<(HTMLElement | null)[]>([])
   const { jumped } = player
+  const jumpedTo = jumped ? currentLine(transcript.lines, jumped.seconds) : -1 // the paragraph a ▶ or Search jumped to
   useEffect(() => {
     // a ▶ chip anywhere jumped the video: show that moment here too
     if (jumped) paragraphs.current[currentLine(transcript.lines, jumped.seconds)]?.scrollIntoView?.({ block: 'center' })
@@ -550,7 +551,12 @@ function TranscriptTab({
       {bar}
       {stretches(transcript.lines, ads).map((stretch) =>
         stretch.ad ? (
-          <AdBar key={`ad-${stretch.ad.start}`} ad={stretch.ad} onNotAd={onNotAd}>
+          <AdBar
+            key={`ad-${stretch.ad.start}`}
+            ad={stretch.ad}
+            onNotAd={onNotAd}
+            jump={jumped && stretch.lines.some(({ index }) => index === jumpedTo) ? jumped : null}
+          >
             {stretch.lines.map(paragraph)}
           </AdBar>
         ) : (
@@ -594,8 +600,24 @@ function TranscriptTab({
 
 /** An Ad break in the Transcript: a folded grey bar "Ad · 1:50". Click it to open the words. **Not an ad** turns it
  * back into normal talk. */
-function AdBar({ ad, onNotAd, children }: { ad: AdBreak; onNotAd: (start: number) => void; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+function AdBar({
+  ad,
+  onNotAd,
+  jump,
+  children,
+}: {
+  ad: AdBreak
+  onNotAd: (start: number) => void
+  /** The video just jumped to a line inside this Ad break (a ▶ or Search): it opens, so that line can be shown. */
+  jump: { seconds: number } | null
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(jump !== null)
+  const [lastJump, setLastJump] = useState(jump)
+  if (jump !== lastJump) {
+    setLastJump(jump)
+    if (jump) setOpen(true)
+  }
   return (
     <div className="mb-para">
       <div className="flex items-center gap-note-gap rounded-lg px-step-x py-step-y text-meta text-muted-foreground ad-stripes">
