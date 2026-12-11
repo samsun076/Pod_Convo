@@ -23,6 +23,8 @@ STRIPPED = ("ANTHROPIC_API_KEY", "CODEX_API_KEY", "OPENAI_API_KEY")
 CLEAN_ROOM = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 # Where `claude` usually is, for when the app was started without the user's shell PATH (the launcher).
 STOP_SECONDS = 5  # after Stop's interrupt, how long an answer may go on before its helper is killed
+# The official one-line install (Setup shows it with Copy when no AI CLI is found). The app never runs it.
+INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash"
 USUAL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 
 

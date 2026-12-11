@@ -4,6 +4,7 @@ A failed update is saved in settings.json, so its banner stays across restarts u
 """
 
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -20,8 +21,11 @@ FAILED = {
 
 
 class Updates:
-    def __init__(self, youtube: YouTube, settings_dir: Path, events: EventBus) -> None:
+    def __init__(self, youtube: YouTube, settings_dir: Path, events: EventBus,
+                 changed: Callable[[], None] | None = None) -> None:
+        """`changed()` runs when the problems change (default: publish them)."""
         self._youtube = youtube
+        self._changed = changed or (lambda: events.publish("problems", {"problems": self.problems()}))
         self._settings_dir = settings_dir
         self._events = events
         self._lock = threading.Lock()
@@ -59,7 +63,7 @@ class Updates:
                 problems = [_failed(details)]
             if problems != self._problems:
                 self._problems = problems
-                self._events.publish("problems", {"problems": problems})
+                self._changed()
             return done.returncode == 0
 
 

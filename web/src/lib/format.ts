@@ -37,6 +37,7 @@ export function statusText(episode: {
   progress: number | null
   note?: string | null
 }): string {
+  if (episode.status === 'waiting' && episode.note) return episode.note // "Waiting for models…"
   if (episode.status === 'working') {
     const doing = episode.note || (STEPS.find(([id]) => id === episode.step)?.[2] ?? 'Working')
     return episode.progress === null ? doing : `${doing} · ${episode.progress}%`
@@ -51,6 +52,11 @@ const ROUGH_FOR = 3.5 * 3600
 /** About how long a step takes for an Episode this long, in seconds. */
 export function estimate(step: string, duration: number): number {
   return ((ROUGH[step] ?? 60) * duration) / ROUGH_FOR
+}
+
+/** Bytes as people read them: "612 MB", "1.1 GB". */
+export function size(bytes: number): string {
+  return bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 }
 
 /** A rough wait in words: "15 s" (to the next 5 s) under a minute, else "3 min". */

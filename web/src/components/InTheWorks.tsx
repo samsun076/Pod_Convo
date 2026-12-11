@@ -109,7 +109,7 @@ function WorkStatus({ episode, onChange }: { episode: Episode; onChange: (episod
   return (
     <>
       <small className="mt-meta-gap flex items-center gap-note-gap text-meta text-muted-foreground">
-        {episode.status === 'waiting' && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
+        {episode.status === 'waiting' && !episode.note && <WifiOff aria-hidden className="size-icon-sm shrink-0" />}
         {statusText(episode)}
       </small>
       {episode.status === 'working' && episode.progress !== null && (

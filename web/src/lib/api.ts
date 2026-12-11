@@ -12,7 +12,7 @@ export type Episode = {
   /** The step it is on, or failed at (or waits at): audio · transcript · speakers · names · summary */
   step: string | null
   progress: number | null
-  /** While working: words to show instead of the step's own, e.g. "Downloading the speech model". */
+  /** While working or waiting: words to show instead of the usual, e.g. "Downloading the speech model", "Waiting for models…". */
   note: string | null
   steps_done: string[]
   error: EpisodeError | null
@@ -382,6 +382,8 @@ export type Settings = {
   ais: SettingsAI[]
   transcript_quality: Quality
   best_model: BestModel
+  /** The models every Episode needs, as on the Setup page. */
+  models_download: ModelsState
   look: Look
   episode_folder: string
   episodes: number
@@ -438,4 +440,41 @@ export async function openLogFolder(): Promise<void> {
 /** Quit Pod_Convo: the server stops; the window then shows "Pod_Convo stopped." */
 export async function quitApp(): Promise<void> {
   await fetch('/api/quit', { method: 'POST' }).catch(() => null)
+}
+
+/** The models every Episode needs (speech-to-text, the speaker-label helper and its model), downloading at once. */
+export type ModelsState = {
+  state: 'downloading' | 'ready' | 'failed'
+  percent: number
+  bytes_done: number
+  bytes_total: number
+  /** A rough guess from the speed so far; null until there is one. */
+  seconds_left: number | null
+  /** When failed: why (after 3 retries). */
+  error: string | null
+}
+/** The Setup page (spec §4): shown on the first open only. */
+export type Setup = {
+  show: boolean
+  models: ModelsState
+  /** The AI CLIs looked for on this Mac. */
+  ais: { id: string; name: string; installed: boolean }[]
+  /** The official one-line install, shown with Copy when no AI CLI is found. */
+  install_command: string
+}
+
+/** Asking again is also Check again (an AI found now lets waiting Summaries carry on). */
+export async function getSetup(): Promise<Setup | null> {
+  const response = await fetch('/api/setup').catch(() => null)
+  return response?.ok ? response.json() : null
+}
+
+/** The Setup page was shown: it never comes back. */
+export async function setupSeen(): Promise<void> {
+  await fetch('/api/setup/seen', { method: 'POST' }).catch(() => null)
+}
+
+/** Retry the model download after it failed. */
+export async function retryModels(): Promise<void> {
+  await fetch('/api/models/retry', { method: 'POST' }).catch(() => null)
 }

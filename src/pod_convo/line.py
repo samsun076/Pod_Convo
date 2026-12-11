@@ -29,6 +29,14 @@ class Offline(Exception):
     """The step needs the internet and there is none. The line waits, then runs the step again."""
 
 
+class WaitForModels(Exception):
+    """The step needs the models and they aren't all downloaded yet. The Episode waits ("Waiting for models…") and the
+    line moves on; it goes back in line, in its old place, once the line's `models_ready()` says so."""
+
+
+WAITING_FOR_MODELS = "Waiting for models…"
+
+
 class WaitForAI(Exception):
     """An AI step can't run yet: no AI, signed out, or at its usage limit. The Episode waits (the line moves on) and
     carries on by itself once its step says it can (`Step.ready_again`)."""
@@ -86,13 +94,21 @@ class Mac(Protocol):
     def show_in_finder(self, path: Path) -> None: ...
 
 
+def waits_for_models(episode: dict) -> bool:
+    return episode["status"] == "waiting" and episode.get("note") == WAITING_FOR_MODELS
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 class Line:
-    def __init__(self, library: Callable[[], Library], steps: list[Step], events: EventBus, mac: Mac) -> None:
+    def __init__(self, library: Callable[[], Library], steps: list[Step], events: EventBus, mac: Mac,
+                 models_ready: Callable[[], bool] = lambda: True) -> None:
+        """`models_ready()`: are the models all downloaded? Episodes waiting for them stay out of line until then
+        (call `wake()` when they become ready)."""
         self._library = library
+        self._models_ready = models_ready
         self._steps = steps
         self._events = events
         self._mac = mac
@@ -217,9 +233,11 @@ class Line:
     def _next(self) -> tuple[Path, dict] | None:
         """The Episode that was put in line first and still has steps to do."""
         with self._lock:
+            models_ready = self._models_ready()
             waiting = [
                 (folder, episode) for folder, episode in self._library().episodes()
                 if episode["status"] not in ("failed", "waiting_ai")
+                and (models_ready or not waits_for_models(episode))
                 and episode["id"] not in self._cancelling
                 and any(step.id not in episode.get("steps_done", []) for step in self._steps)
             ]
@@ -259,8 +277,11 @@ class Line:
                 except Cancelled:
                     return
                 except Offline:
-                    if not self._wait_for_internet(folder, episode, cancelled):
+                    if not self._wait_until(self._mac.online, folder, episode, cancelled):
                         return
+                except WaitForModels:
+                    self._change(folder, episode, cancelled, status="waiting", progress=None, note=WAITING_FOR_MODELS)
+                    return
                 except WaitForAI as waiting:
                     self._change(folder, episode, cancelled, status="waiting_ai", progress=None, note=None,
                                  waiting_for_ai=waiting.wait)
@@ -293,10 +314,12 @@ class Line:
                     found[1].update(status="in_line", waiting_for_ai=None)
                     self._save(*found)
 
-    def _wait_for_internet(self, folder: Path, episode: dict, cancelled: threading.Event) -> bool:
-        if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=None):
+    def _wait_until(self, ready: Callable[[], bool], folder: Path, episode: dict, cancelled: threading.Event,
+                    note: str | None = None) -> bool:
+        """Status "waiting" (for the internet, or with `note` for what else) until `ready()`. False if cancelled."""
+        if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=note):
             return False
-        while not self._mac.online():
+        while not ready():
             if cancelled.wait(INTERNET_POLL_SECONDS):
                 return False
         return True

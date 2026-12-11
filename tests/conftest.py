@@ -406,7 +406,8 @@ def steps() -> list | None:
 def settings_dir(tmp_path, episode_folder):
     folder = tmp_path / "Application Support"
     folder.mkdir()
-    (folder / "settings.json").write_text(json.dumps({"episode_folder": str(episode_folder)}))
+    # The models are already downloaded (a test of a first open takes this out).
+    (folder / "settings.json").write_text(json.dumps({"episode_folder": str(episode_folder), "models_ready": True}))
     return folder
 
 

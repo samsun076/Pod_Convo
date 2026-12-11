@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from pod_convo import claude, names, summary
-from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed, WaitForAI
+from pod_convo.line import Cancelled, Job, Offline, Step, StepFailed, WaitForAI, WaitForModels
 from pod_convo.speakers import HelperDownloadFailed
 from pod_convo.speech import Engine, EngineFailed, EngineStopped
 from pod_convo.transcript import build, markdown
@@ -68,11 +68,15 @@ class MakeTranscript(Step):
 
     id = "transcript"
 
-    def __init__(self, engines: Callable[[], tuple[Engine, Engine]], get_audio: GetAudio) -> None:
+    def __init__(self, engines: Callable[[], tuple[Engine, Engine]], get_audio: GetAudio,
+                 models_ready: Callable[[], bool] = lambda: True) -> None:
         self._engines = engines
         self._get_audio = get_audio
+        self._models_ready = models_ready
 
     def run(self, job: Job) -> None:
+        if not self._models_ready():
+            raise WaitForModels()
         main, fallback = self._engines()
         audio = _audio(job, self._get_audio)
         so_far = job.folder / SO_FAR
@@ -133,11 +137,15 @@ class FindSpeakers(Step):
 
     id = "speakers"
 
-    def __init__(self, labellers: Callable[[], tuple[Labeller, Labeller]], get_audio: GetAudio) -> None:
+    def __init__(self, labellers: Callable[[], tuple[Labeller, Labeller]], get_audio: GetAudio,
+                 models_ready: Callable[[], bool] = lambda: True) -> None:
         self._labellers = labellers
         self._get_audio = get_audio
+        self._models_ready = models_ready
 
     def run(self, job: Job) -> None:
+        if not self._models_ready():
+            raise WaitForModels()
         main, fallback = self._labellers()
         audio = _audio(job, self._get_audio)
         started = time.monotonic()
