@@ -21,6 +21,13 @@ class EventBus:
         for loop, queue in subscribers:
             loop.call_soon_threadsafe(queue.put_nowait, (kind, data))
 
+    def close(self) -> None:
+        """End every open stream (the server is stopping)."""
+        with self._lock:
+            subscribers = list(self._subscribers)
+        for loop, queue in subscribers:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
     def listeners(self) -> int:
         """How many streams are open: one per open app window or tab."""
         with self._lock:
@@ -35,11 +42,13 @@ class EventBus:
             yield _format("hello", {})
             while True:
                 try:
-                    kind, data = await asyncio.wait_for(entry[1].get(), KEEP_ALIVE_SECONDS)
+                    event = await asyncio.wait_for(entry[1].get(), KEEP_ALIVE_SECONDS)
                 except TimeoutError:
                     yield ": keep-alive\n\n"
                     continue
-                yield _format(kind, data)
+                if event is None:
+                    return
+                yield _format(*event)
         finally:
             with self._lock:
                 self._subscribers.discard(entry)

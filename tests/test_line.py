@@ -8,6 +8,7 @@ import pytest
 from conftest import TOKEN, video
 
 from pod_convo.line import Step
+from pod_convo.server import COOKIE
 
 
 def wait_for(check, seconds=5):
@@ -82,7 +83,7 @@ def test_after_a_restart_an_episode_resumes_from_its_last_finished_step(start_se
     held.add("1bR0gtecoHU")
     _, base = start_server()
     with httpx.Client(base_url=base) as client:
-        client.get(f"/open?token={TOKEN}")
+        client.cookies.set(COOKIE, TOKEN)
         add(client, "1bR0gtecoHU")
         wait_for(lambda: ("1bR0gtecoHU", "transcript") in ran)
     start_server.stop()  # mid-step

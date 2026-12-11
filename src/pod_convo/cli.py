@@ -19,6 +19,7 @@ from pod_convo.server import create_app
 HOST = "127.0.0.1"
 PORT = 47474  # one fixed port; POD_CONVO_PORT overrides it for development only
 IDLE_CHECK_SECONDS = 30
+OPENING_CODE_SECONDS = 600
 
 
 def main() -> None:
@@ -40,18 +41,20 @@ def serve(settings_dir: Path, port: int) -> None:
     instance = Instance(settings_dir)
     if not instance.claim():
         sys.exit("Pod_Convo is already running.")
+    server: _Server | None = None
     try:
         with socket.socket() as probe:
             if probe.connect_ex((HOST, port)) == 0:
                 sys.exit(f"Port {port} is already in use by another program.")
-        token = instance.token()
-        print(f"Pod_Convo is running. Open: http://{HOST}:{port}/open?token={token}", flush=True)
-        app = create_app(token=token, port=port, settings_dir=settings_dir)
-        server = uvicorn.Server(uvicorn.Config(
+        app = create_app(token=instance.token(), port=port, settings_dir=settings_dir)
+        # The URL carries a one-time code (good for 10 min), never the lasting token.
+        code = app.state.codes.new(seconds=OPENING_CODE_SECONDS)
+        print(f"Pod_Convo is running. Open: http://{HOST}:{port}/open?code={code}", flush=True)
+        server = _Server(app, uvicorn.Config(
             app,
             host=HOST,
             port=port,
-            access_log=False,  # the opening URL carries the token; keep it out of logs
+            access_log=False,  # keep opening codes out of logs
             log_level="warning",
             timeout_graceful_shutdown=2,
         ))
@@ -69,4 +72,19 @@ def serve(settings_dir: Path, port: int) -> None:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         server.run()
     finally:
-        instance.release()
+        instance.release(windows_open=server.windows_at_stop if server else 0)
+
+
+class _Server(uvicorn.Server):
+    """uvicorn's server, which notes how many windows were open when it stopped, and ends their
+    live-updates streams first so the stop doesn't wait on them."""
+
+    def __init__(self, app, config: uvicorn.Config) -> None:
+        super().__init__(config)
+        self._events = app.state.events
+        self.windows_at_stop = 0
+
+    async def shutdown(self, sockets=None) -> None:
+        self.windows_at_stop = self._events.listeners()
+        self._events.close()
+        await super().shutdown(sockets)

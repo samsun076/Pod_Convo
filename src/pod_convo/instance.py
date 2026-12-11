@@ -2,7 +2,9 @@
 
 - `server.lock`: the running server holds a lock on it for its whole life, so there is never a second one.
 - `running.json`: its pid and port. Removed on a clean stop, so if it is still there with no server,
-  the server died with windows maybe still open (they reconnect by themselves).
+  the server died with windows maybe still open.
+- `windows_left`: written on a clean stop with windows open.
+  After either, the next start waits a moment for those windows to reconnect (they do it by themselves).
 - `token`: the secret for the token cookie. Kept across restarts, so an open window keeps working.
 """
 
@@ -34,8 +36,12 @@ class Instance:
 
     def announce(self, port: int) -> None:
         _write_private(self._dir / "running.json", json.dumps({"pid": os.getpid(), "port": port}))
+        (self._dir / "windows_left").unlink(missing_ok=True)
 
-    def release(self) -> None:
+    def release(self, windows_open: int = 0) -> None:
+        """A clean stop. `windows_open`: how many windows were still open (they will try to reconnect)."""
+        if windows_open:
+            _write_private(self._dir / "windows_left", str(windows_open))
         (self._dir / "running.json").unlink(missing_ok=True)
         if self._lock is not None:
             os.close(self._lock)  # closing drops the lock
@@ -61,9 +67,11 @@ class Instance:
         except (OSError, ValueError):
             return None  # starting: it holds the lock but hasn't said where it is yet
 
-    def died(self) -> bool:
-        """No server, but the last one didn't stop cleanly."""
-        return not self._held() and (self._dir / "running.json").exists()
+    def windows_may_return(self) -> bool:
+        """No server now, but the last one crashed or stopped with windows open."""
+        if self._held():
+            return False
+        return (self._dir / "running.json").exists() or (self._dir / "windows_left").exists()
 
     def _held(self) -> bool:
         try:

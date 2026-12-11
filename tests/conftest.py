@@ -30,6 +30,18 @@ def free_port() -> int:
     return _free_port()
 
 
+@pytest.fixture
+def fake_uv(tmp_path, monkeypatch):
+    """Stands in for uv (and so the network) when a test runs the real `pod-convo` as its own process:
+    the yt-dlp update at start goes to this. Returns the file it logs each call to."""
+    log, uv = tmp_path / "uv.log", tmp_path / "fake-uv"
+    log.touch()
+    uv.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
+    uv.chmod(0o755)
+    monkeypatch.setenv("UV", str(uv))
+    return log
+
+
 def video(id="1bR0gtecoHU", **overrides) -> dict:
     """yt-dlp `-J` output for one public English video, as YouTube sends it today."""
     meta = {
@@ -262,5 +274,5 @@ def opened(server):
     """A client that went through the opening URL, so it holds the token cookie."""
     app, base = server
     with httpx.Client(base_url=base) as client:
-        client.get(f"/open?token={TOKEN}")
+        client.get(f"/open?code={app.state.codes.new()}")
         yield app, client

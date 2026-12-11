@@ -52,9 +52,12 @@ test('a dropped stream with the server still up is not the Stopped page', async 
   expect(screen.queryByRole('heading', { name: 'Pod_Convo stopped.' })).not.toBeInTheDocument()
 })
 
-test('clicking the launcher brings the open window forward', async () => {
-  const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+test('the Stopped page reloads as soon as the live stream is back', async () => {
   render(<App />)
-  act(() => FakeSource.emit('focus', {}))
-  expect(focus).toHaveBeenCalled()
+  up = false
+  await act(async () => streamDrops())
+  expect(screen.getByRole('heading', { name: 'Pod_Convo stopped.' })).toBeInTheDocument()
+
+  act(() => FakeSource.emit('hello', {}))
+  expect(reload).toHaveBeenCalledTimes(1)
 })

@@ -1,6 +1,7 @@
 /**
  * Is the server gone? When the live-updates stream drops and the server doesn't answer, yes.
- * Then it asks again every second, and reloads the page as soon as the server is back.
+ * Then it reloads the page as soon as the server is back: when the stream says hello again (the browser's
+ * own retry, which keeps going in a background window), or when asking every second gets an answer.
  */
 import { useEffect, useState } from 'react'
 import { onLive } from './live'
@@ -18,8 +19,12 @@ export function useServerGone(everyMs = 1000): boolean {
   useEffect(() => onLive('dropped', async () => !(await reachable()) && setGone(true)), [])
   useEffect(() => {
     if (!gone) return
+    const offHello = onLive('hello', () => location.reload())
     const timer = setInterval(async () => (await reachable()) && location.reload(), everyMs)
-    return () => clearInterval(timer)
+    return () => {
+      offHello()
+      clearInterval(timer)
+    }
   }, [gone, everyMs])
   return gone
 }
