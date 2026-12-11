@@ -50,7 +50,9 @@ It never sees the implementer's chat. It checks the work against the ticket, not
 2. Push `build/v1`.
 3. Comment on the issue: one-paragraph summary, the merge commit, and a link to the verifier's comment.
 4. Close the issue.
-5. Close both worker windows: `orchestration worker-release`, then `orca worktree rm` for each child workspace. Delete their local branches.
+5. Close both worker windows: `orchestration worker-release`, then `orca worktree rm --delete-branch` for each child workspace. Delete leftover local branches and the implementer's remote branch. `git worktree list` should show only the main checkout and `build/v1`.
+6. Close any leftover tabs in the automation Chrome (port 9222), except one `about:blank`.
+7. Put any follow-up that belongs to a later ticket as a comment on that ticket.
 
 **FAIL:**
 1. Send the verifier's FAIL list to the implementer: `orchestration send --to dispatch:<implementer id>`. Ask it to fix only those, commit, and report.
@@ -68,7 +70,7 @@ Ask in this chat, comment on the issue, add the label `needs-dave`, and move on 
 - something would cost money, delete Dave's real data, or touch his real Claude/Codex login or settings,
 - verification failed twice.
 
-Never answer a product question by guessing. Small technical choices are the worker's to make.
+**Dave runs the orchestrator unattended (decided 2026-12-11).** Don't use pop-ups or wait on product questions. Decide them yourself: stay close to the spec, prefer the worker's pick when it fits, and post "Decided by the orchestrator (Dave away): …" on the ticket. If a verifier shows the spec says otherwise, withdraw the decision on the ticket. Still stop (label `needs-dave`, comment, move on) for logins, API keys, paid accounts, anything that costs money, Dave's real data or logins, or 2 failed rounds. Small technical choices are the worker's to make.
 
 ## Rules for everyone
 
@@ -77,6 +79,31 @@ Never answer a product question by guessing. Small technical choices are the wor
 - **Don't touch Dave's real data.** Use a temp Episode folder, a temp Application Support folder and throwaway CLI config dirs for anything destructive. Never sign Dave out. Never put secrets in issues, commits or logs.
 - **Browser for UAT:** use browser-harness with the dedicated automation Chrome (`~/.chrome-automation`, port 9222), as in Dave's global instructions. Don't drive Dave's own Chrome.
 - **Keep your context small.** Read reports, not diffs. If your context gets long, tell Dave; a fresh orchestrator resumes from step 1.
+
+## Extra rules for every worker spec
+
+Append this block to every implementer and verifier spec (after filling in `<ISSUE>` / `<BRANCH>`):
+
+```text
+Extra rules:
+- Dave is away, so the orchestrator answers product questions; still ask with `ask` if the spec does not say.
+- If you stop a server, stop only the one you started, by its PID (never a broad pkill).
+- Use temp settings and Episode folders, never Dave's real data. Avoid leaving test folders in Dave's Trash.
+- Browser: only the automation Chrome (~/.chrome-automation, port 9222) or your own --user-data-dir, never Dave's Chrome. Close every tab you opened before you report. Don't leave videos playing.
+- No AppleScript/JXA driving Terminal, Chrome or other apps: it raises macOS permission prompts nobody can answer.
+- Dave is signed in to `claude` and `codex`. A few short real questions are fine. Never sign him out; never edit his real ~/.claude or ~/.codex settings, hooks, CLAUDE.md or memory. Use a throwaway CLAUDE_CONFIG_DIR / CODEX_HOME or a fake CLI for signed-out and destructive tests.
+- The repo is public. Never put secrets, tokens or personal data in commits, issues or logs.
+- If `gh issue ...` fails with a 504 (GraphQL), use `gh api repos/samsun076/Pod_Convo/...` (REST).
+- Read the carried-over comments on this ticket: earlier tickets leave follow-ups there.
+```
+
+## Notes from the first run
+
+- The repo went public on 2026-12-11. Commit email in this repo is the GitHub noreply address (repo-level `git config user.email`); keep it.
+- In a fresh checkout, run `uv sync` and `cd web && npm ci` before `scripts/test.sh`.
+- Ticket 19 needs real API keys from Dave: label it `needs-dave` and skip it when it comes up.
+- The licence is MIT (#56).
+- GitHub's GraphQL API sometimes returns 504; the REST API (`gh api repos/...`) keeps working.
 
 ## Finish
 
