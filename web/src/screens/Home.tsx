@@ -7,6 +7,7 @@ import { ListView } from '@/components/ListView'
 import { PickUp } from '@/components/PickUp'
 import { Shelf } from '@/components/Shelf'
 import { Thumbnail } from '@/components/Thumbnail'
+import { SearchBox } from '@/components/Search'
 import { Logo, SettingsButton } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -123,9 +124,10 @@ export function Home() {
       )}
       <header className="sticky top-0 z-10 flex h-top items-center bg-top-glass px-top-x backdrop-blur-top backdrop-saturate-140">
         <Logo />
-        <div className="ml-auto">
-          <SettingsButton />
+        <div className="flex min-w-0 flex-1 px-top-x">
+          <SearchBox />
         </div>
+        <SettingsButton />
       </header>
       <main className="mx-auto max-w-page px-page-x">
         <section className="pt-hero-top pb-hero-bottom text-center">

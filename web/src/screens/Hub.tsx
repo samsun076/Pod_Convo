@@ -27,7 +27,7 @@ import { about, clock, day, estimate, length, resetTime, STEPS, statusText } fro
 import { useKept, type Kept } from '@/lib/kept'
 import { onLive } from '@/lib/live'
 import { usePlayer, type Player } from '@/lib/player'
-import { openHome, openSettings } from '@/lib/route'
+import { forgetMoment, openHome, openSettings } from '@/lib/route'
 import { SettingsButton } from '@/components/TopBar'
 import { useSignIn } from '@/lib/signin'
 import { useSummary } from '@/lib/summary'
@@ -50,10 +50,25 @@ type Tab = (typeof TABS)[number]
  * One Episode's Hub (spec §9, layout B): the video on the left with its tabs under it, Chat on the
  * right, a draggable divider between them.
  */
-export function Hub({ id, already }: { id: string; already: boolean }) {
+export function Hub({
+  id,
+  already,
+  moment,
+}: {
+  id: string
+  already: boolean
+  /** Opened at a moment (from Search): a new object each time, even for the same moment. */
+  moment: { at: number | null } | null
+}) {
   const [episode, setEpisode] = useState<Episode | null | undefined>(undefined)
   const [youtube, setYouTube] = useState<YouTubeInfo | null>(null)
-  const [tab, setTab] = useState<Tab>('Summary')
+  // opened at a moment (from Search): the Transcript tab, also when Search opens another moment here later
+  const [tab, setTab] = useState<Tab>(moment?.at != null ? 'Transcript' : 'Summary')
+  const [lastMoment, setLastMoment] = useState(moment)
+  if (moment !== lastMoment) {
+    setLastMoment(moment)
+    if (moment?.at != null) setTab('Transcript')
+  }
   const player = usePlayer(id)
   const [transcript, reloadTranscript] = useTranscript(episode)
   const { summary, older, pick, notAd } = useSummary(episode)
@@ -64,6 +79,14 @@ export function Hub({ id, already }: { id: string; already: boolean }) {
   const divider = useDivider()
   const kept = useKept(id)
   const count = kept.all.length
+
+  const { seek } = player
+  useEffect(() => {
+    // From Search: the video at that moment and the Transcript scrolled there (spec §14.2).
+    if (moment?.at == null) return
+    seek(moment.at)
+    forgetMoment(id)
+  }, [moment, id, seek])
 
   useEffect(() => {
     markOpened(id)
@@ -514,6 +537,7 @@ function TranscriptTab({
   const offerIndex = offer ? transcript.lines.findIndex((line) => line.start >= offer.at) : -1
   const paragraphs = useRef<(HTMLElement | null)[]>([])
   const { jumped } = player
+  const jumpedTo = jumped ? currentLine(transcript.lines, jumped.seconds) : -1 // the paragraph a ▶ or Search jumped to
   useEffect(() => {
     // a ▶ chip anywhere jumped the video: show that moment here too
     if (jumped) paragraphs.current[currentLine(transcript.lines, jumped.seconds)]?.scrollIntoView?.({ block: 'center' })
@@ -527,7 +551,12 @@ function TranscriptTab({
       {bar}
       {stretches(transcript.lines, ads).map((stretch) =>
         stretch.ad ? (
-          <AdBar key={`ad-${stretch.ad.start}`} ad={stretch.ad} onNotAd={onNotAd}>
+          <AdBar
+            key={`ad-${stretch.ad.start}`}
+            ad={stretch.ad}
+            onNotAd={onNotAd}
+            jump={jumped && stretch.lines.some(({ index }) => index === jumpedTo) ? jumped : null}
+          >
             {stretch.lines.map(paragraph)}
           </AdBar>
         ) : (
@@ -571,8 +600,24 @@ function TranscriptTab({
 
 /** An Ad break in the Transcript: a folded grey bar "Ad · 1:50". Click it to open the words. **Not an ad** turns it
  * back into normal talk. */
-function AdBar({ ad, onNotAd, children }: { ad: AdBreak; onNotAd: (start: number) => void; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+function AdBar({
+  ad,
+  onNotAd,
+  jump,
+  children,
+}: {
+  ad: AdBreak
+  onNotAd: (start: number) => void
+  /** The video just jumped to a line inside this Ad break (a ▶ or Search): it opens, so that line can be shown. */
+  jump: { seconds: number } | null
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(jump !== null)
+  const [lastJump, setLastJump] = useState(jump)
+  if (jump !== lastJump) {
+    setLastJump(jump)
+    if (jump) setOpen(true)
+  }
   return (
     <div className="mb-para">
       <div className="flex items-center gap-note-gap rounded-lg px-step-x py-step-y text-meta text-muted-foreground ad-stripes">
