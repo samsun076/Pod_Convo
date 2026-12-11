@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { connectEvents } from './lib/events'
 import { followTheme } from './lib/theme'
-import { Home } from './screens/Home'
+import { App } from './App'
 
 followTheme()
 
@@ -16,6 +16,6 @@ connectEvents({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <Home />
+    <App />
   </StrictMode>,
 )
