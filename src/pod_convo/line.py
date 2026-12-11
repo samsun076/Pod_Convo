@@ -41,7 +41,7 @@ class Job:
 
     folder: Path
     episode: dict  # the step may add keys; the line saves them when the step finishes
-    progress: Callable[[float], None]  # 0–100
+    progress: Callable[..., None]  # progress(0–100, note=None); a note replaces the step's own words on the card
     cancelled: threading.Event
 
     def stop_if_cancelled(self) -> None:
@@ -178,11 +178,11 @@ class Line:
         cancelled = self._cancel
         last = [None]
 
-        def progress(pct: float) -> None:
+        def progress(pct: float, note: str | None = None) -> None:
             whole = max(0, min(100, int(pct)))
-            if whole != last[0]:
-                last[0] = whole
-                self._change(folder, episode, cancelled, progress=whole)
+            if (whole, note) != last[0]:
+                last[0] = (whole, note)
+                self._change(folder, episode, cancelled, progress=whole, note=note)
 
         episode.setdefault("steps_done", [])
         for step in self._steps:
@@ -190,7 +190,8 @@ class Line:
                 continue
             job = Job(folder, episode, progress, cancelled)
             while True:
-                if not self._change(folder, episode, cancelled, status="working", step=step.id, progress=0, error=None):
+                if not self._change(folder, episode, cancelled, status="working", step=step.id, progress=0, note=None,
+                                    error=None):
                     return
                 try:
                     with self._mac.keep_awake():
@@ -202,15 +203,16 @@ class Line:
                     if not self._wait_for_internet(folder, episode, cancelled):
                         return
                 except StepFailed as failed:
-                    self._change(folder, episode, cancelled, status="failed", progress=None, error=failed.error)
+                    self._change(folder, episode, cancelled, status="failed", progress=None, note=None,
+                                 error=failed.error)
                     return
             episode["steps_done"].append(step.id)
             if not self._change(folder, episode, cancelled):
                 return
-        self._change(folder, episode, cancelled, status="ready", step=None, progress=None)
+        self._change(folder, episode, cancelled, status="ready", step=None, progress=None, note=None)
 
     def _wait_for_internet(self, folder: Path, episode: dict, cancelled: threading.Event) -> bool:
-        if not self._change(folder, episode, cancelled, status="waiting", progress=None):
+        if not self._change(folder, episode, cancelled, status="waiting", progress=None, note=None):
             return False
         while not self._mac.online():
             if cancelled.wait(INTERNET_POLL_SECONDS):

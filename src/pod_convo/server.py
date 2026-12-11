@@ -2,6 +2,7 @@
 
 import secrets
 import threading
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,11 +12,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from pod_convo import settings
+from pod_convo import speech as speech_slot
 from pod_convo.events import EventBus
 from pod_convo.library import Library, card
 from pod_convo.line import Line, Mac, Step
 from pod_convo.mac import Mac as RealMac
-from pod_convo.steps import GetAudio
+from pod_convo.speech import Engine
+from pod_convo.steps import GetAudio, MakeTranscript
 from pod_convo.updates import Updates
 from pod_convo.youtube import Refused, YouTube, video_id
 
@@ -36,8 +39,10 @@ def create_app(
     youtube: YouTube | None = None,
     mac: Mac | None = None,
     steps: list[Step] | None = None,
+    speech: Callable[[], tuple[Engine, Engine]] | None = None,
 ) -> FastAPI:
-    """The app. `youtube`, `mac` and `steps` are the outer edges; tests pass fakes. `steps=[]` runs no line."""
+    """The app. `youtube`, `mac`, `steps` and `speech` (main and fallback speech-to-text engines) are the
+    outer edges; tests pass fakes. `steps=[]` runs no line."""
     youtube = youtube or YouTube()
     mac = mac or RealMac()
     events = EventBus()
@@ -47,7 +52,10 @@ def create_app(
         return Library(settings.episode_folder(settings_dir))
 
     if steps is None:
-        steps = [GetAudio(youtube, updates, mac.online)]
+        steps = [
+            GetAudio(youtube, updates, mac.online),
+            MakeTranscript(speech or (lambda: speech_slot.engines(settings_dir))),
+        ]
     line = Line(library, steps, events, mac)
 
     @asynccontextmanager

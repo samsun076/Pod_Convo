@@ -16,6 +16,7 @@ const base = {
   status: 'in_line',
   step: null,
   progress: null,
+  note: null,
   steps_done: [],
   error: null,
   can_cancel: true,
@@ -67,6 +68,17 @@ test('a working card shows the current step and % and follows live updates', asy
 
   emit('episode', { ...base, status: 'waiting', step: 'audio' })
   expect(card).toHaveTextContent('Waiting for internet…')
+})
+
+test('while the speech model downloads, the card says so with its %', async () => {
+  render(<App />)
+  const card = await screen.findByRole('article', { name: base.title })
+
+  emit('episode', { ...base, status: 'working', step: 'transcript', progress: 40, note: 'Downloading the speech model' })
+  expect(card).toHaveTextContent('Downloading the speech model · 40%')
+
+  emit('episode', { ...base, status: 'working', step: 'transcript', progress: 3, note: null })
+  expect(card).toHaveTextContent('Making the Transcript · 3%')
 })
 
 test('a failed card turns red with Retry, which puts it back in line', async () => {
