@@ -11,7 +11,7 @@
     B  Reader   warm paper, serif for anything you read, soft cards           (Claude, Perplexity answers, Granola, Readwise)
     C  Media    the Episode's own thumbnail tints the screen, big pictures    (Snipd, Spotify, Apple Podcasts)
     D  Mix      C's Home, pictures and bold headings + A's calm, flat Hub and Settings, orange accent
-  Screens: ?screen=home|home-err|hub|hub-working|hub-failed|hub-waiting|settings|setup|stopped  ([ and ] keys)
+  Screens: ?screen=home|home-err|home-empty|home-first|hub|hub-new|hub-working|hub-failed|hub-waiting|settings|setup|stopped  ([ and ] keys)
   Theme:   ?theme=dark|light (each look has its own default)
 
   Thumbnails and titles are REAL YouTube Episodes (loaded live from i.ytimg.com).
@@ -481,6 +481,12 @@ body[data-v=B] .chatempty h2{font-size:32px}
 body[data-v=C] .chatempty h2{font-size:30px}
 body[data-v=D] .chatempty h2{font-size:30px}
 
+.starters{display:flex;flex-direction:column;gap:8px}
+.starter{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:11px 14px;border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-size:14px;line-height:1.4;cursor:pointer}
+.starter svg{flex:none;margin-top:2px;color:var(--muted);transform:rotate(45deg)}
+.starter:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.starter:hover svg{color:var(--accent)}
+
 /* working steps / errors in hub */
 .steplist{display:flex;flex-direction:column;gap:2px;margin:0 0 16px}
 .st{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:var(--r)}
@@ -689,7 +695,7 @@ const spk = n => `<span class="spk"><i style="background:${AV[n][1]}">${AV[n][0]
 const VARS = {A:'Studio',B:'Reader',C:'Media',D:'Mix of A + C'};
 const isC = () => S.v==='C'||S.v==='D';
 const VDEF = {A:'dark',B:'light',C:'dark',D:'dark'};
-const SCREENS = [['home','Home'],['home-err','Home · errors'],['home-empty','Home · empty'],['home-first','Home · first Episode'],['hub','Hub'],['hub-working','Hub · working'],['hub-failed','Hub · failed'],['hub-waiting','Hub · Summary waiting'],['settings','Settings'],['setup','Setup'],['stopped','Stopped']];
+const SCREENS = [['home','Home'],['home-err','Home · errors'],['home-empty','Home · empty'],['home-first','Home · first Episode'],['hub','Hub'],['hub-new','Hub · new Chat'],['hub-working','Hub · working'],['hub-failed','Hub · failed'],['hub-waiting','Hub · Summary waiting'],['settings','Settings'],['setup','Setup'],['stopped','Stopped']];
 const q = new URLSearchParams(location.search);
 const S = {v: VARS[q.get('variant')] ? q.get('variant') : 'A', screen: q.get('screen') || 'home', theme: q.get('theme'), tab: 'Summary', view:'grid', lw: 44, menu:false};
 const save = () => {const u=new URLSearchParams();u.set('variant',S.v);u.set('screen',S.screen);if(S.theme)u.set('theme',S.theme);history.replaceState(null,'','?'+u)};
@@ -785,10 +791,7 @@ const HOW = `<div class="how">
   <div class="hw"><span class="n">3</span><b>Read the Summary, then ask</b><small>Every answer links back to the moment it was said.</small></div></div>`;
 function homeEmpty(){
   const amb = isC() ? `<div class="amb" style="background-image:url(${TB(EP.lex6.id)});opacity:.35"></div>` : '';
-  const tries = [EP.lex6, EP.lego, EP.pc, EP.hub];
   return `<div class="app">${isC()?'':topbar('home')}<div class="home scroll">${isC()?topbar('home'):''}${amb}<div class="wrap">${heroBlock()}${HOW}
-    <h3 class="tryh">Not sure where to start? <span>Try one of these (idea: a few hand-picked Episodes shipped with the app)</span></h3>
-    <div class="four">${tries.map(e=>`<div class="card"><div class="thumb"><img src="${T(e.id)}" alt=""><span class="dur">${clock(e.dur)}</span></div><div class="meta"><div class="show">${e.show}</div><div class="t">${e.title}</div></div><button class="btn sm ghost addthis">${ic('plus',13)}Add this</button></div>`).join('')}</div>
   </div></div></div>`;
 }
 function homeFirst(){
@@ -879,6 +882,15 @@ function chatReady(){
       <div class="box"><textarea placeholder="Ask about this Episode…"></textarea><div class="bb"><button class="aip">${ic('bot',14)}Claude ${ic('down',12)}</button><button class="send">${ic('up',16,2.4)}</button></div></div>
       <div class="foot">Answers come from the Transcript. Click ▶ to check the moment.</div></div></div>`;
 }
+function chatNew(){
+  const qs = ['Why does he think a takeover would look boring at first?','What would make his odds go up or down?','What does he want AI labs to do before release?'];
+  return `<div class="chead"><button class="cpick" id="cpick">New Chat ${ic('down',14)}${S.menu?chatMenu():''}</button><span class="cpick ai" style="padding:0">· Claude</span>
+    <span class="ring" title="Nothing used yet.">${ring(0)}0%</span></div>
+    <div class="msgs scroll" style="display:flex"><div class="col chatempty"><h2>Ask anything about this Episode.</h2><p class="muted" style="margin:0 0 18px">Answers come from the Transcript, with links back to the moment.</p>
+      <div class="starters">${qs.map(q=>`<button class="starter">${ic('up',13,2.2)}<span>${q}</span></button>`).join('')}</div></div></div>
+    <div class="composer"><div class="col"><div class="box"><textarea placeholder="Ask about this Episode…"></textarea><div class="bb"><button class="aip">${ic('bot',14)}Claude ${ic('down',12)}</button><button class="send">${ic('up',16,2.4)}</button></div></div>
+      <div class="foot">Click a question to ask it, or type your own.</div></div></div>`;
+}
 function chatLocked(msg, sub){
   return `<div class="chead"><span class="cpick">Chat</span></div><div class="lock"><div class="ic">${ic('lock',20)}</div><h3>${msg}</h3><p>${sub}</p></div>
   <div class="composer"><div class="col"><div class="box" style="opacity:.55"><textarea disabled placeholder="Ask about this Episode…"></textarea><div class="bb"><span class="aip">${ic('bot',14)}Claude</span><span class="send off">${ic('up',16,2.4)}</span></div></div></div></div>`;
@@ -891,6 +903,7 @@ function chatWaitingAI(){
 }
 
 function hub(mode){
+  const fresh = mode==='new'; if(fresh) mode='ready';
   const ep = mode==='working'?EP.lego: mode==='failed'?EP.dis: EP.pc;
   const anon = mode==='waiting';
   const speakers = mode==='working' ? `${spk('Speaker 1')}${spk('Speaker 2')}<span>names come with the Summary</span>`
@@ -919,7 +932,7 @@ Use --cookies-from-browser or --cookies for the authentication.
 step: download · attempts: 2 · 2026-12-10 20:51:44</pre></details></div>
     <div class="ytinfo"><h5>From YouTube</h5><p>The story of Disney’s renaissance: Michael Eisner, Frank Wells, Jeffrey Katzenberg and the run from The Little Mermaid to The Lion King, then the theme parks and ABC.</p></div>`;
 
-  const right = mode==='ready' ? chatReady() : mode==='waiting' ? chatWaitingAI()
+  const right = fresh ? chatNew() : mode==='ready' ? chatReady() : mode==='waiting' ? chatWaitingAI()
     : mode==='working' ? chatLocked('Chat opens in about 3 minutes.','As soon as the Transcript is done, you can start asking. The Summary keeps writing in the background.')
     : chatLocked('No Chat for this Episode yet.','Chat needs the Transcript. Retry the download on the left.');
   const amb = isC() ? `<div class="amb hubamb" style="background-image:url(${TB(ep.id)})"></div>` : '';
@@ -995,7 +1008,7 @@ function render(){
   const theme = S.theme || VDEF[S.v];
   document.body.dataset.v = S.v; document.body.className = theme;
   const s = S.screen;
-  const html = s==='home'?home(false): s==='home-err'?home(true): s==='home-empty'?homeEmpty(): s==='home-first'?homeFirst(): s==='hub'?hub('ready'): s==='hub-working'?hub('working'): s==='hub-failed'?hub('failed'): s==='hub-waiting'?hub('waiting'): s==='settings'?settings(): s==='setup'?setup(): stopped();
+  const html = s==='home'?home(false): s==='home-err'?home(true): s==='home-empty'?homeEmpty(): s==='home-first'?homeFirst(): s==='hub'?hub('ready'): s==='hub-new'?hub('new'): s==='hub-working'?hub('working'): s==='hub-failed'?hub('failed'): s==='hub-waiting'?hub('waiting'): s==='settings'?settings(): s==='setup'?setup(): stopped();
   document.getElementById('root').innerHTML = html;
   bar(); wire(); save();
 }
