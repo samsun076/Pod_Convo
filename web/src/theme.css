@@ -242,6 +242,7 @@
   --spacing-button-gap: 7px;
   --spacing-icon: 18px;
   --spacing-icon-sm: 15px;
+  --spacing-ring: 18px; /* the context ring in the Chat header */
   --spacing-note-top: 12px; /* red line / question under the paste box */
   --spacing-note-gap: 8px;
   --spacing-cards-gap: 20px;

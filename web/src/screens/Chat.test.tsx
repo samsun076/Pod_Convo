@@ -106,6 +106,9 @@ beforeEach(() => {
           name: body.text,
           messages: [{ role: 'user', text: body.text, at: '' }],
           answering: true,
+          continued_from: body.continued_from
+            ? { id: body.continued_from, name: chats.find((c) => c.id === body.continued_from)!.name }
+            : null,
         }
         return reply({ chat }, 201)
       }
@@ -401,7 +404,7 @@ test('the Chat name in the header is a menu of every Chat, newest first, plus Ne
   const menu = screen.getByRole('menu', { name: 'Chats' })
   const items = within(menu).getAllByRole('menuitem')
   expect(items.map((item) => item.textContent)).toEqual([
-    'Odds he gives' + 'Why he avoids a single number.',
+    'Odds he gives', // its Recap shows on hover
     'Who is the guest?',
     'New Chat' + 'Uses Claude (my login)',
     'Rename',
@@ -468,15 +471,92 @@ test('Ask about this on a Topic starts a new Chat named after it, with the curso
   expect(screen.getByRole('region', { name: 'Chat' })).toHaveTextContent('“What “takeover” actually means”, 3:41–16:05.')
   const box = screen.getByRole('textbox', { name: 'Ask about this Episode' })
   expect(box).toHaveFocus()
-  expect(posted).toEqual([])
+  const asked = () => posted.filter((p) => !p.url.endsWith('/leave')) // leaving a Chat only asks for its Recap
+  expect(asked()).toEqual([])
 
   fireEvent.change(box, { target: { value: 'Explain it simply?' } })
   fireEvent.keyDown(box, { key: 'Enter' })
   await screen.findByText('Explain it simply?', { selector: '[data-role=user]' })
-  expect(posted).toEqual([
+  expect(asked()).toEqual([
     {
       url: `/api/episodes/${episode.id}/chats`,
       body: { text: 'Explain it simply?', topic: { title: 'What “takeover” actually means', start: 221, end: 965 } },
     },
   ])
+})
+
+// ── Recaps, the context ring and Start fresh Chat (ticket 16) ──
+
+const ring = () => screen.getByRole('img', { name: /^Context / })
+const full = (used: number, start = 30000) => ({ used, size: 100000, start, fresh_at: 0.8 })
+
+test('the context ring says how full the Chat is, turns red at 90%, and offers Start fresh Chat from 80%', async () => {
+  chats = [{ ...second, context: full(18000) }]
+  const { unmount } = render(<App />)
+
+  expect(await screen.findByText('About 20%.')).toBeInTheDocument()
+  expect(ring()).toHaveAccessibleName('Context 18,000 of 100,000 tokens, 18% used')
+  expect(ring()).not.toHaveAttribute('data-full')
+  expect(screen.queryByRole('button', { name: 'Start fresh Chat' })).not.toBeInTheDocument()
+  unmount()
+
+  chats = [{ ...second, context: full(85000) }]
+  const again = render(<App />)
+  await screen.findByText('About 20%.')
+  expect(ring()).toHaveAccessibleName('Context 85,000 of 100,000 tokens, 85% used')
+  expect(ring()).not.toHaveAttribute('data-full')
+  expect(screen.getByRole('button', { name: 'Start fresh Chat' })).toBeInTheDocument()
+  again.unmount()
+
+  chats = [{ ...second, context: full(91000) }]
+  render(<App />)
+  await screen.findByText('About 20%.')
+  expect(ring()).toHaveAttribute('data-full')
+})
+
+test('Start fresh Chat opens a new Chat continued from the old one, with a link back; the old one stays', async () => {
+  chats = [{ ...second, context: full(85000) }, saved]
+  render(<App />)
+  await screen.findByText('About 20%.')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start fresh Chat' }))
+
+  const chat = screen.getByRole('region', { name: 'Chat' })
+  expect(chat).toHaveTextContent('Continued from “Odds he gives”')
+  expect(posted).toContainEqual({ url: `/api/episodes/${episode.id}/chats/c2/leave`, body: {} }) // its Recap is due
+  const box = screen.getByRole('textbox', { name: 'Ask about this Episode' })
+  fireEvent.change(box, { target: { value: 'Go on?' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await screen.findByText('Go on?', { selector: '[data-role=user]' })
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats`, body: { text: 'Go on?', continued_from: 'c2' } })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Odds he gives' })) // the link back
+  expect(await screen.findByText('About 20%.')).toBeInTheDocument()
+})
+
+test("a Chat's Recap shows when its name is hovered in the menu", async () => {
+  chats = [{ ...second, recap: 'Why he avoids a single number.' }, saved]
+  render(<App />)
+  await screen.findByText('About 20%.')
+
+  fireEvent.click(header())
+  const item = screen.getByRole('menuitem', { name: /Odds he gives/ })
+  expect(screen.queryByText('Why he avoids a single number.')).not.toBeInTheDocument()
+
+  fireEvent.mouseEnter(item)
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Why he avoids a single number.')
+  fireEvent.mouseLeave(item)
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+})
+
+test('a compacted Chat says so, and a Transcript that nearly fills the AI shows a warning', async () => {
+  chats = [{ ...second, context: full(80000, 75000),
+    messages: [second.messages[0], { ...second.messages[1], compacted: true }] }]
+  render(<App />)
+  await screen.findByText('About 20%.')
+
+  expect(screen.getByText('Context compacted')).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Chat' })).toHaveTextContent(
+    "This Transcript alone fills 75% of Claude's room",
+  )
 })

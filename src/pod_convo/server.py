@@ -20,7 +20,7 @@ from pod_convo import settings
 from pod_convo import names, speakers, summary
 from pod_convo import speech as speech_slot
 from pod_convo import sponsorblock as sponsorblock_api
-from pod_convo.chats import IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
+from pod_convo.chats import FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, NotFound
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
@@ -74,6 +74,7 @@ class NewChat(BaseModel):
     text: str
     ai: str | None = None  # one of GET /api/ais; none: the Default AI
     topic: Topic | None = None  # Ask about this: the Chat is named after it, and the AI gets its time range
+    continued_from: str | None = None  # Start fresh Chat: the id of the Chat it goes on from
 
 
 class Rename(BaseModel):
@@ -134,7 +135,8 @@ def create_app(
 
     find_claude = (lambda: claude) if claude else claude_cli.find
     chats = Chats(library, events, settings_dir / "ai-room", mac.trash, cli=find_claude,
-                  idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)))
+                  idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)),
+                  fresh_at=float(os.environ.get("POD_CONVO_FRESH_AT_PERCENT", FRESH_AT * 100)) / 100)
 
     def names_changed(id: str) -> None:
         """Speaker names changed (guessed, renamed or merged): tell the web app, rewrite what shows them."""
@@ -401,7 +403,8 @@ def create_app(
             raise HTTPException(422, "That AI isn't set up")
         ai_id = new.ai or default or "claude"  # none set up: the Chat says what's missing when it answers
         return {"chat": chat_call(lambda: chats.start(id, new.text.strip(), ai=ai_id,
-                                                         topic=new.topic.model_dump() if new.topic else None))}
+                                                         topic=new.topic.model_dump() if new.topic else None,
+                                                         continued_from=new.continued_from))}
 
     @app.post("/api/episodes/{id}/chats/{chat}/messages", status_code=202)
     def ask(id: str, chat: str, question: Question) -> dict:
@@ -419,6 +422,12 @@ def create_app(
     def delete_chat(id: str, chat: str) -> dict:
         """Its files go to the Trash. Its Kept answers stay."""
         chat_call(lambda: chats.delete(id, chat))
+        return {}
+
+    @app.post("/api/episodes/{id}/chats/{chat}/leave", status_code=202)
+    def leave_chat(id: str, chat: str) -> dict:
+        """The user left this Chat: if it changed, its Recap is written."""
+        chat_call(lambda: chats.leave(id, chat))
         return {}
 
     @app.post("/api/episodes/{id}/chats/{chat}/stop")

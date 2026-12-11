@@ -107,6 +107,9 @@ class Reply:
     stopped: bool = False  # cut short by `interrupt()`
     problem: str | None = None  # with `error`: "signed_out" or "usage_limit"
     resets_at: float | None = None  # usage limit: when it lifts (Unix time), if the CLI said
+    used: int | None = None  # tokens the session holds after this answer (its last API call: what went in and out)
+    size: int | None = None  # tokens the AI can hold (its context window), if the CLI said
+    compacted: bool = False  # the CLI compacted the session on the way
 
 
 class Helper:
@@ -156,6 +159,8 @@ class Helper:
             reply.session_id = message.get("session_id") or reply.session_id
             if kind == "system" and message.get("subtype") == "init":
                 self._started = True
+            elif kind == "system" and message.get("subtype") == "compact_boundary":
+                reply.compacted = True
             elif kind == "stream_event":
                 delta = message.get("event", {}).get("delta", {})
                 if delta.get("type") == "text_delta":
@@ -189,6 +194,7 @@ class Helper:
                 elif not reply.text and message.get("result"):
                     reply.text = message["result"]
                     on_text(reply.text)
+                reply.used, reply.size = _fullness(message)
                 self.session_id = reply.session_id
                 return reply
             # anything else (system, control replies, types we don't know yet): ignored
@@ -251,6 +257,19 @@ class Helper:
         for line in self._process.stderr:
             self._stderr.append(line)
             del self._stderr[:-50]  # keep only the last lines
+
+
+def _fullness(result: dict) -> tuple[int | None, int | None]:
+    """(tokens the session holds now, tokens it can hold) from a `result` message, as far as it says."""
+    try:
+        last = (result.get("usage") or {}).get("iterations")[-1]
+        used = sum(int(last.get(key) or 0) for key in ("input_tokens", "cache_read_input_tokens",
+                                                       "cache_creation_input_tokens", "output_tokens"))
+    except (TypeError, IndexError, AttributeError, ValueError):
+        used = None
+    sizes = [m.get("contextWindow") for m in (result.get("modelUsage") or {}).values() if isinstance(m, dict)]
+    sizes = [size for size in sizes if isinstance(size, int) and size > 0]
+    return used or None, max(sizes, default=None)
 
 
 def ask_once(cli: str, room: Path, instructions: str, text: str, stop: threading.Event, seconds: float) -> Reply:

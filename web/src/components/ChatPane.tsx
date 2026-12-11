@@ -8,23 +8,27 @@ import {
   Copy,
   Lock,
   Plus,
+  RefreshCw,
   RotateCw,
   Square,
   TriangleAlert,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Answer } from '@/components/Answer'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
   deleteChat,
+  leaveChat,
   listAis,
   listChats,
   renameChat,
   stopChat,
   type Ais,
   type Chat,
+  type ChatContext,
   type ChatMessage,
   type TimeLink,
   type Topic,
@@ -39,14 +43,19 @@ import { cn } from '@/lib/utils'
 const AI_NAMES: Record<string, string> = { claude: 'Claude' }
 const FORCE_STOP_AFTER_MS = 3000 // Stop pressed and Claude still going this long: offer Force stop
 const COPIED_MS = 1500 // how long Copy shows its tick
+const RED_AT = 0.9 // the context ring turns red this full
+const TRANSCRIPT_WARN_AT = 0.7 // the Transcript alone fills this much of the AI: warn
 /** Before the Summary (and its Starter questions) exists, an empty Chat offers these (spec §9). */
 const PLAIN_STARTERS = ["What's the main idea?", 'What did the guest disagree with?', 'Give me the best 5 minutes']
 
 type ChatEvent = { episode: string; chat: Chat }
 type DraftEvent = { episode: string; chat: string; status: string; text: string }
 type GoneEvent = { episode: string; chat: string }
-/** A new Chat not asked anything yet: its AI (none: the Default AI) and, from Ask about this, its Topic. */
-type Fresh = { ai?: string; topic?: Topic }
+/**
+ * A new Chat not asked anything yet: its AI (none: the Default AI) and, from Ask about this, its Topic, or, from
+ * Start fresh Chat, the Chat it continues.
+ */
+type Fresh = { ai?: string; topic?: Topic; continued?: { id: string; name: string } }
 /** Ask about this was clicked on `topic` (`n` counts clicks, so the same Topic twice starts two Chats). */
 export type AskAbout = { topic: Topic; n: number }
 
@@ -96,6 +105,17 @@ export function ChatPane({
     scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight })
   }, [chat])
 
+  const shown = chat?.id
+  useEffect(() => {
+    if (!shown) return
+    const away = () => leaveChat(id, shown, true)
+    window.addEventListener('pagehide', away)
+    return () => {
+      window.removeEventListener('pagehide', away)
+      leaveChat(id, shown) // the user left it: its Recap is written if it changed
+    }
+  }, [id, shown])
+
   useEffect(() => {
     if (lastKind === 'signed_out') void check() // an answer came back signed out: look again
   }, [lastKind, chat?.messages.length, check])
@@ -117,6 +137,12 @@ export function ChatPane({
 
   const startNew = (ai?: string) => {
     setFresh({ ai })
+    setRenaming(false)
+    box.current?.focus()
+  }
+  const startFresh = () => {
+    if (!chat) return
+    setFresh({ ai: chat.ai, continued: { id: chat.id, name: chat.name } })
     setRenaming(false)
     box.current?.focus()
   }
@@ -146,7 +172,8 @@ export function ChatPane({
     signIn.sent()
     if (fromBox) setText('')
     setUnsent(false)
-    const start = chat ? undefined : { ai: fresh?.ai, topic: fresh?.topic } // no `ai`: the Default AI
+    // no `ai`: the Default AI (a continued Chat keeps the AI of the one it continues)
+    const start = chat ? undefined : fresh?.continued ? { continued_from: fresh.continued.id } : { ai: fresh?.ai, topic: fresh?.topic }
     const got = await askChat(id, question, chat?.id, start)
     if (!got) {
       if (fromBox) setText(question) // never lose what the user typed
@@ -159,6 +186,9 @@ export function ChatPane({
       setFresh(null)
     }
   }
+  const continued = chat ? chat.continued_from : fresh?.continued
+  const transcriptFills = fills(chats)
+  const offerFresh = !!chat?.context?.size && chat.context.used >= chat.context.size * chat.context.fresh_at
   const stop = chat?.answering && !text.trim()
   const answer = chat?.answering ? `${chat.id}:${chat.messages.length}` : null // the answer being written
   const pressStop = () => {
@@ -196,10 +226,29 @@ export function ChatPane({
           />
         )}
         <span className="shrink-0 text-meta font-medium text-muted-foreground">· {ai}</span>
+        <ContextRing context={chat?.context} ai={ai} />
       </div>
       {deleting && chat && <DeleteBox name={chat.name} onCancel={() => setDeleting(false)} onDelete={() => void remove()} />}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto flex min-h-full max-w-col flex-col px-col-x pt-msgs-top pb-msgs-bottom">
+          {continued && (
+            <p className="mb-chat-status-bottom flex items-center gap-note-gap text-chat-status text-muted-foreground">
+              <RefreshCw aria-hidden className="size-icon-sm shrink-0" />
+              <span>
+                Continued from “
+                <button onClick={() => pick(continued.id)} className="font-medium text-foreground underline hover:text-primary">
+                  {continued.name}
+                </button>
+                ”
+              </span>
+            </p>
+          )}
+          {transcriptFills !== null && (
+            <p role="note" className="mb-chat-status-bottom flex items-start gap-note-gap text-chat-status text-muted-foreground">
+              <TriangleAlert aria-hidden className="mt-starter-icon-top size-icon-sm shrink-0 text-destructive" />
+              This Transcript alone fills {transcriptFills}% of {ai}'s room, so Chats here fill up fast.
+            </p>
+          )}
           {!chat ? (
             <div className="flex flex-1 flex-col justify-center">
               <h2 className="mb-chat-empty-gap font-display text-chat-empty">
@@ -276,6 +325,16 @@ export function ChatPane({
       </div>
       <div className="shrink-0 pb-composer-bottom">
         <div className="mx-auto max-w-col px-col-x">
+          {offerFresh && (
+            <div className="mb-chat-status-bottom flex items-center gap-note-gap rounded-xl bg-soft px-starter-x py-starter-y text-chat-status shadow-wait">
+              <span className="text-muted-foreground">
+                This Chat is getting full. A fresh one starts from its Recap; this one stays.
+              </span>
+              <Button size="sm" onClick={startFresh} className="ml-auto h-small-button-height shrink-0 px-small-button-x">
+                Start fresh Chat
+              </Button>
+            </div>
+          )}
           <div className="rounded-xl bg-bg2 pt-ask-top pr-ask-right pb-ask-bottom pl-ask-left shadow-ask">
             <textarea
               ref={box}
@@ -331,6 +390,49 @@ export function ChatPane({
       </div>
     </>
   )
+}
+
+/**
+ * The context ring: how full this Chat is ("Context X of Y tokens, N% used"), red from 90%. Hover says it in words.
+ */
+function ContextRing({ context, ai }: { context?: ChatContext; ai: string }) {
+  const share = context?.size ? Math.min(1, context.used / context.size) : 0
+  const percent = Math.round(share * 100)
+  const red = share >= RED_AT
+  const said = context?.size
+    ? `Context ${context.used.toLocaleString('en-US')} of ${context.size.toLocaleString('en-US')} tokens, ${percent}% used`
+    : 'Context: nothing used yet'
+  const around = 2 * Math.PI * 7
+  return (
+    <span
+      className={cn('ml-auto flex shrink-0 items-center gap-keep-gap text-meta', red ? 'text-destructive' : 'text-muted-foreground')}
+      title={context?.size ? `${said}. ${ai} can hold ${context.size.toLocaleString('en-US')} tokens; a fresh Chat is offered at ${Math.round(context.fresh_at * 100)}%.` : said}
+    >
+      <span role="img" aria-label={said} data-full={red || undefined}>
+        <svg aria-hidden viewBox="0 0 18 18" className="size-ring -rotate-90">
+          <circle cx="9" cy="9" r="7" fill="none" strokeWidth="2.4" className="stroke-line-strong" />
+          <circle
+            cx="9"
+            cy="9"
+            r="7"
+            fill="none"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeDasharray={`${around * share} ${around}`}
+            className={red ? 'stroke-destructive' : 'stroke-primary'}
+          />
+        </svg>
+      </span>
+      <span aria-hidden>{percent}%</span>
+    </span>
+  )
+}
+
+/** How much of its AI the Transcript alone fills, in %, if that is nearly all of it (else null). */
+function fills(chats: Chat[]): number | null {
+  const shares = chats.map((c) => (c.context?.size && c.context.start ? c.context.start / c.context.size : 0))
+  const most = Math.max(0, ...shares)
+  return most >= TRANSCRIPT_WARN_AT ? Math.round(most * 100) : null
 }
 
 /** Every Chat about this Episode, newest first, kept up to date from live events. */
@@ -447,15 +549,12 @@ function ChatMenu({
         >
           {chats.map((c) => (
             <li key={c.id} role="none">
-              <button
-                role="menuitem"
-                aria-current={c.id === current || undefined}
-                onClick={choose(() => onPick(c.id))}
+              <ChatItem
+                chat={c}
+                current={c.id === current}
+                onPick={choose(() => onPick(c.id))}
                 className={cn(item, c.id === current && 'bg-card2 text-primary')}
-              >
-                <b className="block truncate font-semibold">{c.name}</b>
-                {c.recap && <small className="line-clamp-2 text-meta text-muted-foreground">{c.recap}</small>}
-              </button>
+              />
             </li>
           ))}
           {!!chats.length && <li role="separator" className="my-menu-pad border-t border-border" />}
@@ -492,6 +591,50 @@ function ChatMenu({
         </ul>
       )}
     </div>
+  )
+}
+
+/** A Chat in the menu: its name; hovering (or focusing) it shows its Recap beside the menu. */
+function ChatItem({ chat, current, onPick, className }: { chat: Chat; current: boolean; onPick: () => void; className: string }) {
+  const tip = useId()
+  const [near, setNear] = useState<DOMRect | null>(null) // where the item is, while hovered
+  const show = (event: { currentTarget: HTMLElement }) => {
+    if (chat.recap) setNear(event.currentTarget.getBoundingClientRect())
+  }
+  const hide = () => setNear(null)
+  return (
+    <>
+      <button
+        role="menuitem"
+        aria-current={current || undefined}
+        aria-describedby={near ? tip : undefined}
+        onClick={onPick}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        className={className}
+      >
+        <b className="block truncate font-semibold">{chat.name}</b>
+      </button>
+      {near &&
+        createPortal(
+          <span
+            role="tooltip"
+            id={tip}
+            style={{
+              // beside the menu, inside the window
+              left: `min(calc(${near.right}px + var(--spacing-tip-edge)), calc(100vw - var(--spacing-tip-width) - var(--spacing-tip-edge)))`,
+              top: `${near.top}px`,
+            }}
+            className="pointer-events-none fixed z-50 w-tip-width rounded-lg bg-popover p-tip text-tip text-popover-foreground shadow-tip"
+          >
+            <b className="block font-semibold">Recap</b>
+            {chat.recap}
+          </span>,
+          document.body,
+        )}
+    </>
   )
 }
 
@@ -616,6 +759,11 @@ function Message({
   }
   return (
     <div>
+      {message.compacted && (
+        <p className="mb-chat-status-bottom flex items-center gap-note-gap text-meta text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+          Context compacted
+        </p>
+      )}
       <Answer text={message.text} links={message.links} player={player} />
       {message.stopped && <p className="mb-answer-para text-meta text-muted-foreground">Stopped.</p>}
       {!!message.moments?.length && <Moments moments={message.moments} player={player} />}
