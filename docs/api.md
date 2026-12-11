@@ -189,6 +189,25 @@ The Transcript for the Hub, or `404` if there is no such Episode. Also works **w
 - Before any words: `{ "done": false, "speakers": [], "lines": [] }`.
 - A **Speaker**: `{ "id": "S2", "name": "Paul Christiano" | null, "role": "host" | "guest" | null, "confirmed": false }`. A `name` of `null` shows as "Speaker 2" for `S2` (the number in its id, so it never changes when another Speaker is merged away). `confirmed`: the user pressed **Looks right** or saved an **Edit**; while some names are guessed and not confirmed, the Hub shows the "Speaker names guessed by AI" bar.
 
+### `GET /api/search?q=<words>`
+Search (⌘K, spec §14.2). An Episode is found when its title and Show together hold every word in `q` (any case, any order), or when one of its Transcript lines does. Results are grouped by Episode: those whose title or Show match first, then those whose Transcript says it most.
+
+```json
+{
+  "episodes": [
+    {
+      "id": "SyHM5hNPAEo", "title": "AIs might overthrow…", "show": "Dwarkesh Patel", "duration": 5926,
+      "lines": [ { "start": 41.0, "speaker": "Paul Christiano", "text": "Honestly, I think it looks pretty boring." } ],
+      "more": 0
+    }
+  ]
+}
+```
+
+- `lines`: the Transcript lines that hold every word, in order, at most 20; `more` counts the rest. Empty when only the title or Show matched. `speaker` is the Speaker's name as it is now ("Speaker 2" if unnamed).
+- Works on a Transcript still being made (what has been heard so far).
+- Empty or blank `q`: `{ "episodes": [] }`.
+
 ### `GET /api/episodes/{id}/summary`
 The Episode's Summary and its older versions, `{ "summary": <Summary> | null, "older": [ <Older version>, … ] }` (`null` and `[]` until it is written), or `404`. `summary.json` saves Speaker ids, never names; this endpoint adds each one's name as it is now, so a rename shows at once (the web app fetches it again on each `speakers` event).
 

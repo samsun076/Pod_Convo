@@ -27,6 +27,7 @@ from pod_convo.chats import FRESH_AT, IDLE_SECONDS, Chats, Locked, NotAnswer, No
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
 from pod_convo.library import Library, card, youtube_info
+from pod_convo.search import Search
 from pod_convo.line import Line, Mac, Step, waits_for_models
 from pod_convo.mac import Mac as RealMac
 from pod_convo.models import Models
@@ -357,6 +358,13 @@ def create_app(
         events.publish("episode", card(episode))
         line.wake()
         return JSONResponse({"episode": card(episode)}, status_code=201)
+
+    find_words = Search()
+
+    @app.get("/api/search")
+    def search(q: str = "") -> dict:
+        """Search (⌘K): Episodes whose title and Show, or Transcript lines, hold every word typed."""
+        return {"episodes": find_words(library(), q)}
 
     @app.get("/api/episodes/{id}")
     def get_episode(id: str) -> dict:

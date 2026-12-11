@@ -259,6 +259,14 @@
   --text-badge: 10.5px; /* NEW */
   --text-badge--letter-spacing: 0.04em;
   --text-badge--font-weight: 700;
+  /* Search (⌘K) */
+  --text-search: 13.5px; /* "Search Episodes and Transcripts" in the top bar */
+  --text-search-input: 17px;
+  --text-kbd: 11px;
+  --text-hit-title: 14.5px; /* an Episode in the results */
+  --text-hit-title--font-weight: 700;
+  --text-hit: 13.5px; /* a Transcript line in the results */
+  --text-hit--line-height: 1.5;
   /* Settings */
   --text-settings-title: 36px; /* "Settings" */
   --text-settings-title--letter-spacing: -0.035em;
@@ -544,6 +552,21 @@
   --spacing-collage-gap: 14px;
   --spacing-setup-glow: 640px;
   --radius-cmd: 8px;
+  /* Search (⌘K) */
+  --container-search-box: 440px; /* the box in the top bar */
+  --spacing-search-box-height: 38px; /* its height */
+  --spacing-search-box-x: 14px;
+  --spacing-search-gap: 8px;
+  --spacing-kbd-x: 5px;
+  --radius-kbd: 5px;
+  --container-search: 640px; /* the search window */
+  --spacing-search-top: 12vh; /* the search window's distance from the top */
+  --spacing-search-input: 54px; /* its input row's height */
+  --spacing-search-x: 18px;
+  --spacing-search-results: 60vh; /* the results' tallest */
+  --spacing-hit-x: 18px;
+  --spacing-hit-y: 8px;
+  --spacing-hit-group: 10px; /* between Episodes */
   /* the Stopped page */
   --spacing-stopped-icon: 56px;
   --spacing-stopped-note: 6px;

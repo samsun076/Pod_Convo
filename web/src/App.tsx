@@ -1,5 +1,6 @@
 import { EpisodeToast } from './components/EpisodeToast'
 import { ProblemBanner } from './components/ProblemBanner'
+import { Search } from './components/Search'
 import { useEffect } from 'react'
 import { getSetup } from './lib/api'
 import { openSetup, useRoute } from './lib/route'
@@ -26,7 +27,7 @@ export function App() {
     <div className={hub ? 'flex h-dvh flex-col' : undefined}>
       <ProblemBanner />
       {route.screen === 'hub' ? (
-        <Hub key={route.id} id={route.id} already={route.already} />
+        <Hub key={route.id} id={route.id} already={route.already} moment={route.at === null ? null : route} />
       ) : route.screen === 'settings' ? (
         <Settings />
       ) : route.screen === 'setup' ? (
@@ -35,6 +36,7 @@ export function App() {
         <Home />
       )}
       <EpisodeToast />
+      <Search />
     </div>
   )
 }

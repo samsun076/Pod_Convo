@@ -479,3 +479,22 @@ export async function setupSeen(): Promise<void> {
 export async function retryModels(): Promise<void> {
   await fetch('/api/models/retry', { method: 'POST' }).catch(() => null)
 }
+
+/** One Episode found by Search (⌘K), with the Transcript lines that hold every word typed. */
+export type Found = {
+  id: string
+  title: string
+  show: string
+  duration: number
+  lines: { start: number; speaker: string; text: string }[]
+  /** how many more lines match than are given */
+  more: number
+}
+
+/** Search (⌘K): Episodes whose title and Show, or Transcript lines, hold every word. Null if it failed. */
+export async function search(words: string, signal?: AbortSignal): Promise<Found[] | null> {
+  const response = await fetch(`/api/search?q=${encodeURIComponent(words)}`, { signal }).catch(() => null)
+  if (!response?.ok) return null
+  const body = await response.json().catch(() => null)
+  return Array.isArray(body?.episodes) ? body.episodes : null
+}
