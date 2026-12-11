@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from pod_convo import settings
+from pod_convo import speakers
 from pod_convo import speech as speech_slot
 from pod_convo.events import EventBus
 from pod_convo.idle import Idle
@@ -85,10 +86,19 @@ def create_app(
         ]
     line = Line(library, steps, events, mac)
 
+    def fetch_helper() -> None:
+        try:
+            speakers.helper(settings_dir)
+        except speakers.HelperDownloadFailed:
+            pass
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if steps:
             line.start(first=updates.daily)
+            # Fetch the speaker-label helper now, so it's ready before the first Episode needs it.
+            # If this fails, it is tried again when an Episode needs it.
+            threading.Thread(target=fetch_helper, name="helper", daemon=True).start()
         yield
         line.stop()
 
