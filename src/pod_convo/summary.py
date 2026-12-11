@@ -330,6 +330,24 @@ def shown(summary: dict, transcript: dict) -> dict:
     }
 
 
+def for_ai(summary: dict, transcript: dict) -> str:
+    """The Summary as plain text for a Chat's system prompt (spec §8): Theme, Key points, Topic timeline, guests and
+    Mentioned, each with its time."""
+    summary = shown(summary, transcript)
+    out = [f"Theme: {summary['theme']}", "", "Key points:"]
+    out += [f"- {p['text']} [{links.clock(p['time'])}]" for p in summary["key_points"]]
+    out += ["", "Topic timeline:"]
+    out += [f"- [{links.clock(t['start'])}] {t['title']}" + (f": {t['gist']}" if t["gist"] else "")
+            for t in summary["topics"]]
+    if summary["guests"]:
+        out += ["", "Guests:"] + [f"- {g['name']}: {g['bio']}" for g in summary["guests"]]
+    if summary["mentioned"]:
+        out += ["", "Mentioned:"]
+        out += [f"- {m['name']}" + (f" ({m['kind']})" if m["kind"] else "") + (f": {m['note']}" if m["note"] else "")
+                for m in summary["mentioned"]]
+    return "\n".join(out)
+
+
 def markdown(summary: dict, transcript: dict, episode: dict) -> str:
     """summary.md, the people-readable twin. Time links are YouTube links at that second."""
     summary = shown(summary, transcript)

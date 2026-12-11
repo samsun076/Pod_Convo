@@ -54,6 +54,7 @@ let posted: { url: string; body: unknown }[]
 let deleted: string[]
 let signedIn: boolean
 let starters: string[] | null // the Summary's Starter questions; null: no Summary yet
+let topics: { start: number; end: number; title: string; gist: string }[] // the Summary's Topic timeline
 
 beforeEach(() => {
   chats = []
@@ -62,13 +63,20 @@ beforeEach(() => {
   deleted = []
   signedIn = true
   starters = null
+  topics = []
   FakePlayer.made = []
   vi.stubGlobal('YT', FakeYT)
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+    if (init?.method === 'PATCH') {
+      const chat = { ...chats.find((c) => url.endsWith(`/chats/${c.id}`))!, name: JSON.parse(String(init.body)).name }
+      chats = chats.map((c) => (c.id === chat.id ? chat : c))
+      return reply({ chat })
+    }
     if (init?.method === 'DELETE') {
       deleted.push(url)
+      chats = chats.filter((c) => !url.endsWith(`/chats/${c.id}`))
       kept = kept.filter((k) => !url.endsWith(`/${k.id}`))
       return reply({})
     }
@@ -104,6 +112,7 @@ beforeEach(() => {
       return reply({}, 200)
     }
     if (url === '/api/problems') return reply({ problems: [] })
+    if (url === '/api/ais') return reply({ ais: [{ id: 'claude', name: 'Claude (my login)' }], default: 'claude' })
     if (url === '/api/claude/sign-in') return reply({ signed_in: signedIn })
     if (url === `/api/episodes/${episode.id}`) {
       const done = starters ? [...episode.steps_done, 'names', 'summary'] : episode.steps_done
@@ -111,7 +120,7 @@ beforeEach(() => {
     }
     if (url === `/api/episodes/${episode.id}/summary`) {
       const summary = { written: '2026-12-04T10:00:00+00:00', ai: 'claude', theme: 'A slow handover.', key_points: [],
-        topics: [], guests: [], mentioned: [], quotes: [], starters }
+        topics, guests: [], mentioned: [], quotes: [], starters }
       return reply({ summary: starters ? summary : null, older: [] })
     }
     if (url === `/api/episodes/${episode.id}/transcript`) return reply(transcript)
@@ -364,4 +373,110 @@ test('signed out, an empty Chat shows the sign-in box and no Starter questions',
 
   expect(await screen.findByText("Claude isn't signed in.")).toBeInTheDocument()
   expect(screen.queryByRole('list', { name: 'Starter questions' })).not.toBeInTheDocument()
+})
+
+test('**bold** in an answer shows as bold, not as stars', async () => {
+  chats = [{ ...saved, messages: [saved.messages[0], { role: 'ai', text: 'He is **Paul Christiano** [00:18:40].', at: '' }] }]
+  render(<App />)
+
+  const bold = await screen.findByText('Paul Christiano')
+  expect(bold.tagName).toBe('STRONG')
+  expect(screen.getByRole('region', { name: 'Chat' })).not.toHaveTextContent('**')
+  expect(screen.getByRole('button', { name: 'Play from 18:40' })).toBeInTheDocument()
+})
+
+// ── many Chats per Episode (ticket 15) ──
+
+const second: Chat = { ...saved, id: 'c2', name: 'Odds he gives', started: '2026-12-11T11:00:00-05:00',
+  messages: [{ role: 'user', text: 'Odds he gives', at: '' }, { role: 'ai', text: 'About 20%.', at: '' }] }
+
+const header = () => screen.getByRole('button', { name: /^Chat: / })
+
+test('the Chat name in the header is a menu of every Chat, newest first, plus New Chat; picking one switches', async () => {
+  chats = [{ ...second, recap: 'Why he avoids a single number.' }, saved]
+  render(<App />)
+
+  expect(await screen.findByText('About 20%.')).toBeInTheDocument() // the newest Chat opens
+  fireEvent.click(header())
+  const menu = screen.getByRole('menu', { name: 'Chats' })
+  const items = within(menu).getAllByRole('menuitem')
+  expect(items.map((item) => item.textContent)).toEqual([
+    'Odds he gives' + 'Why he avoids a single number.',
+    'Who is the guest?',
+    'New Chat' + 'Uses Claude (my login)',
+    'Rename',
+    'Delete',
+  ])
+
+  fireEvent.click(items[1])
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(await screen.findByText(/He worries about a slow handover/)).toBeInTheDocument()
+  expect(screen.queryByText('About 20%.')).not.toBeInTheDocument()
+  expect(header()).toHaveTextContent('Who is the guest?')
+
+  fireEvent.click(header())
+  fireEvent.click(screen.getByRole('menuitem', { name: /New Chat/ }))
+  expect(screen.getByText('Ask anything about this Episode.')).toBeInTheDocument()
+  expect(header()).toHaveTextContent('New Chat')
+  const box = screen.getByRole('textbox', { name: 'Ask about this Episode' })
+  fireEvent.change(box, { target: { value: 'A third one?' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await screen.findByText('A third one?', { selector: '[data-role=user]' })
+  expect(posted.at(-1)).toEqual({ url: `/api/episodes/${episode.id}/chats`, body: { text: 'A third one?' } })
+})
+
+test('Rename gives this Chat a new name; Delete asks first, then the next newest Chat shows', async () => {
+  chats = [second, saved]
+  render(<App />)
+  await screen.findByText('About 20%.')
+
+  fireEvent.click(header())
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+  const name = screen.getByRole('textbox', { name: 'Chat name' })
+  fireEvent.change(name, { target: { value: 'His odds' } })
+  fireEvent.keyDown(name, { key: 'Enter' })
+  expect(await screen.findByRole('button', { name: 'Chat: His odds' })).toBeInTheDocument()
+
+  fireEvent.click(header())
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  const sure = screen.getByRole('alertdialog', { name: 'Delete this Chat?' })
+  expect(sure).toHaveTextContent('Delete “His odds”?')
+  fireEvent.click(within(sure).getByRole('button', { name: 'Cancel' }))
+  expect(deleted).toEqual([])
+  expect(screen.getByText('About 20%.')).toBeInTheDocument()
+
+  fireEvent.click(header())
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
+  expect(await screen.findByText(/He worries about a slow handover/)).toBeInTheDocument()
+  expect(deleted).toEqual([`/api/episodes/${episode.id}/chats/c2`])
+  fireEvent.click(header())
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toContain('Who is the guest?')
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).not.toContain('His odds')
+})
+
+test('Ask about this on a Topic starts a new Chat named after it, with the cursor in the Ask box; nothing is sent', async () => {
+  chats = [saved]
+  starters = ['Why would it look boring?']
+  topics = [{ start: 221, end: 965, title: 'What “takeover” actually means', gist: 'Not robots.' }]
+  render(<App />)
+  await screen.findByText(/He worries about a slow handover/)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask about this' }))
+
+  expect(header()).toHaveTextContent('What “takeover” actually means')
+  expect(screen.getByRole('region', { name: 'Chat' })).toHaveTextContent('“What “takeover” actually means”, 3:41–16:05.')
+  const box = screen.getByRole('textbox', { name: 'Ask about this Episode' })
+  expect(box).toHaveFocus()
+  expect(posted).toEqual([])
+
+  fireEvent.change(box, { target: { value: 'Explain it simply?' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await screen.findByText('Explain it simply?', { selector: '[data-role=user]' })
+  expect(posted).toEqual([
+    {
+      url: `/api/episodes/${episode.id}/chats`,
+      body: { text: 'Explain it simply?', topic: { title: 'What “takeover” actually means', start: 221, end: 965 } },
+    },
+  ])
 })

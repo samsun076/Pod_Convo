@@ -37,6 +37,7 @@
   --green: #15803d;
   --pop: #fff;
   --glass: rgba(255, 255, 255, 0.7);
+  --scrim: rgba(0, 0, 0, 0.18); /* behind the "Delete this Chat?" box */
   --sh: 0 0 0 1px var(--line);
   --speaker: #7a7a85; /* an unnamed Speaker's round mark */
   --video-bg: #000;
@@ -65,6 +66,7 @@
   --green: #3ddc84;
   --pop: #1a1a1d;
   --glass: rgba(18, 18, 20, 0.72);
+  --scrim: rgba(0, 0, 0, 0.5);
   --sh: 0 0 0 1px var(--line);
   --speaker: #7a7a85;
   --video-bg: #000;
@@ -117,6 +119,7 @@
   /* colours (look D extras) */
   --color-bg2: var(--bg2);
   --color-card2: var(--card2);
+  --color-scrim: var(--scrim);
   --color-line-strong: var(--line2);
   --color-dim: var(--dim);
   --color-soft: var(--soft);
@@ -366,6 +369,7 @@
   --spacing-moment-head-gap: 6px;
   --spacing-tip: 10px;
   --spacing-tip-width: 280px;
+  --spacing-menu-height: 360px; /* tallest the Chats menu gets before it scrolls */
   --spacing-tip-edge: 8px; /* how far the hover box keeps from the chip and the window's edges */
   --spacing-menu-pad: 4px; /* the Older versions menu */
   --spacing-menu-item-x: 10px;

@@ -165,3 +165,23 @@ def test_an_existing_chat_is_told_of_new_names_at_the_start_of_its_next_message(
     assert len(claude.runs()) == 1  # the same helper carries on
     [saved] = client.get(f"/api/episodes/{ID}/chats").json()["chats"]
     assert saved["messages"][2]["text"] == "And then?"  # the note is for the AI only
+
+
+def test_a_chat_whose_first_answer_broke_is_still_told_of_new_names(opened, claude):
+    from test_chat import answered, ask
+
+    _, client = opened
+    add(client, ID)
+    wait_for(lambda: settled(client, ID))
+    claude.forget()
+    claude.set(error="Something went wrong")  # the session started, but the answer broke
+    chat = ask(client, "Who talks?").json()["chat"]
+    answered(client)
+    claude.set()
+
+    name(client, {"S2": "Ali Ghodsi"})
+    ask(client, "And then?", chat["id"])
+    answered(client, count=2)
+
+    second = [m["message"]["content"] for m in claude.got() if m["type"] == "user"][1]
+    assert second.startswith('(Speaker names changed: "Speaker 2" is now "Ali Ghodsi". ')

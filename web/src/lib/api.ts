@@ -124,7 +124,14 @@ export type Chat = {
   draft: ChatDraft | null
   /** Follow-ups asked meanwhile, waiting their turn (not in `messages` until then). */
   queued: string[]
+  /** A few lines the AI wrote about this Chat; null until written. */
+  recap?: string | null
+  /** Started with Ask about this on this Topic. */
+  topic?: Topic | null
 }
+
+/** A Topic from the Summary's Topic timeline, as Ask about this gives it to a new Chat. */
+export type Topic = { title: string; start: number; end: number }
 
 export type ChatDraft = { status: string; text: string }
 
@@ -135,15 +142,47 @@ export async function listChats(id: string): Promise<Chat[]> {
   return response?.ok ? (await response.json()).chats : []
 }
 
-/** Ask a question: in a new Chat (named after it) or, with `chat`, as a follow-up. Null if it wasn't taken. */
-export async function askChat(id: string, text: string, chat?: string): Promise<Chat | null> {
+/**
+ * Ask a question: in a new Chat or, with `chat`, as a follow-up. A new Chat is named after its question, or after
+ * `start.topic` (Ask about this); `start.ai` picks its AI (else the Default AI). Null if it wasn't taken.
+ */
+export async function askChat(
+  id: string,
+  text: string,
+  chat?: string,
+  start?: { ai?: string; topic?: Topic },
+): Promise<Chat | null> {
   const url = chat ? `${chatsUrl(id)}/${encodeURIComponent(chat)}/messages` : chatsUrl(id)
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, ...(!chat && start) }),
   }).catch(() => null)
   return response?.ok ? (await response.json()).chat : null
+}
+
+/** Give a Chat a new name (its files are renamed too). Null if it wasn't taken. */
+export async function renameChat(id: string, chat: string, name: string): Promise<Chat | null> {
+  const response = await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }).catch(() => null)
+  return response?.ok ? (await response.json()).chat : null
+}
+
+/** Delete a Chat: its files go to the Trash; its Kept answers stay. */
+export async function deleteChat(id: string, chat: string): Promise<boolean> {
+  const response = await fetch(`${chatsUrl(id)}/${encodeURIComponent(chat)}`, { method: 'DELETE' }).catch(() => null)
+  return !!response?.ok
+}
+
+/** The AIs set up for Chats, and the Default AI among them (null: none set up). */
+export type Ais = { ais: { id: string; name: string }[]; default: string | null }
+
+export async function listAis(): Promise<Ais> {
+  const response = await fetch('/api/ais').catch(() => null)
+  return response?.ok ? response.json() : { ais: [], default: null }
 }
 
 /** Stop the answer being written. `force`: Force stop (kill Claude now). */

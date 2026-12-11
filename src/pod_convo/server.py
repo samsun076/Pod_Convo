@@ -64,6 +64,22 @@ class Question(BaseModel):
     text: str
 
 
+class Topic(BaseModel):
+    title: str
+    start: float
+    end: float
+
+
+class NewChat(BaseModel):
+    text: str
+    ai: str | None = None  # one of GET /api/ais; none: the Default AI
+    topic: Topic | None = None  # Ask about this: the Chat is named after it, and the AI gets its time range
+
+
+class Rename(BaseModel):
+    name: str
+
+
 class Keep(BaseModel):
     chat: str  # the Chat's id
     message: int  # the answer's place in the Chat's messages
@@ -117,7 +133,7 @@ def create_app(
         return Library(settings.episode_folder(settings_dir))
 
     find_claude = (lambda: claude) if claude else claude_cli.find
-    chats = Chats(library, events, settings_dir / "ai-room", cli=find_claude,
+    chats = Chats(library, events, settings_dir / "ai-room", mac.trash, cli=find_claude,
                   idle_seconds=float(os.environ.get("POD_CONVO_CHAT_IDLE_SECONDS", IDLE_SECONDS)))
 
     def names_changed(id: str) -> None:
@@ -364,17 +380,46 @@ def create_app(
     def list_chats(id: str) -> dict:
         return {"chats": chat_call(lambda: chats.all(id))}
 
+    def ais() -> tuple[list[dict], str | None]:
+        """The AIs set up for Chats, and the Default AI among them (None: none set up)."""
+        found = [{"id": "claude", "name": "Claude (my login)"}] if find_claude() else []
+        ids = [a["id"] for a in found]
+        chosen = settings.read(settings_dir).get("default_ai")
+        return found, chosen if chosen in ids else next(iter(ids), None)
+
+    @app.get("/api/ais")
+    def list_ais() -> dict:
+        found, default = ais()
+        return {"ais": found, "default": default}
+
     @app.post("/api/episodes/{id}/chats", status_code=201)
-    def new_chat(id: str, question: Question) -> dict:
-        if not question.text.strip():
+    def new_chat(id: str, new: NewChat) -> dict:
+        if not new.text.strip():
             raise HTTPException(422, "Ask something")
-        return {"chat": chat_call(lambda: chats.start(id, question.text.strip()))}
+        found, default = ais()
+        if new.ai and new.ai not in [a["id"] for a in found]:
+            raise HTTPException(422, "That AI isn't set up")
+        ai_id = new.ai or default or "claude"  # none set up: the Chat says what's missing when it answers
+        return {"chat": chat_call(lambda: chats.start(id, new.text.strip(), ai=ai_id,
+                                                         topic=new.topic.model_dump() if new.topic else None))}
 
     @app.post("/api/episodes/{id}/chats/{chat}/messages", status_code=202)
     def ask(id: str, chat: str, question: Question) -> dict:
         if not question.text.strip():
             raise HTTPException(422, "Ask something")
         return {"chat": chat_call(lambda: chats.ask(id, chat, question.text.strip()))}
+
+    @app.patch("/api/episodes/{id}/chats/{chat}")
+    def rename_chat(id: str, chat: str, rename: Rename) -> dict:
+        if not rename.name.strip():
+            raise HTTPException(422, "Give it a name")
+        return {"chat": chat_call(lambda: chats.rename(id, chat, rename.name))}
+
+    @app.delete("/api/episodes/{id}/chats/{chat}")
+    def delete_chat(id: str, chat: str) -> dict:
+        """Its files go to the Trash. Its Kept answers stay."""
+        chat_call(lambda: chats.delete(id, chat))
+        return {}
 
     @app.post("/api/episodes/{id}/chats/{chat}/stop")
     def stop_answer(id: str, chat: str, how: StopHow | None = None) -> dict:

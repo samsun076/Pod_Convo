@@ -1,15 +1,33 @@
-import { ArrowUp, ArrowUpRight, Bookmark, Bot, Check, Copy, Lock, RotateCw, Square, TriangleAlert } from 'lucide-react'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Bookmark,
+  Bot,
+  Check,
+  ChevronDown,
+  Copy,
+  Lock,
+  Plus,
+  RotateCw,
+  Square,
+  TriangleAlert,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { ErrorDetails } from '@/components/ErrorDetails'
 import { Button } from '@/components/ui/button'
 import {
   askChat,
+  deleteChat,
+  listAis,
   listChats,
+  renameChat,
   stopChat,
+  type Ais,
   type Chat,
   type ChatMessage,
   type TimeLink,
+  type Topic,
 } from '@/lib/api'
 import { clock } from '@/lib/format'
 import type { Kept } from '@/lib/kept'
@@ -26,9 +44,16 @@ const PLAIN_STARTERS = ["What's the main idea?", 'What did the guest disagree wi
 
 type ChatEvent = { episode: string; chat: Chat }
 type DraftEvent = { episode: string; chat: string; status: string; text: string }
+type GoneEvent = { episode: string; chat: string }
+/** A new Chat not asked anything yet: its AI (none: the Default AI) and, from Ask about this, its Topic. */
+type Fresh = { ai?: string; topic?: Topic }
+/** Ask about this was clicked on `topic` (`n` counts clicks, so the same Topic twice starts two Chats). */
+export type AskAbout = { topic: Topic; n: number }
 
 /**
- * The Chat side of the Hub (spec §9 Chat): the newest Chat about this Episode, or an empty one.
+ * The Chat side of the Hub (spec §9 Chat): one of the Episode's Chats (the newest at first), or a new empty one.
+ * The header's menu lists every Chat, starts a New Chat, and renames or deletes this one. `askAbout` (Ask about this
+ * on a Topic) starts a new Chat about that Topic, with the cursor in the Ask box; nothing is sent by itself.
  * Locked until the Transcript is done. Answers stream in live. An empty Chat offers the Episode's 3 Starter questions
  * (`starters`, from its Summary; plain ones until it exists); clicking one asks it at once.
  */
@@ -38,20 +63,31 @@ export function ChatPane({
   player,
   kept,
   starters,
+  askAbout,
 }: {
   id: string
   open: boolean
   player: Player
   kept: Kept
   starters?: string[] | null
+  askAbout?: AskAbout | null
 }) {
-  const [chat, setChat] = useChat(id, open)
+  const [chats, setChats] = useChats(id, open)
+  const ais = useAis(open)
+  const [currentId, setCurrentId] = useState<string | null>(null) // null: the newest
+  const [fresh, setFresh] = useState<Fresh | null>(null)
+  const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const chat = fresh ? null : (chats.find((c) => c.id === currentId) ?? chats[0] ?? null)
+  const setChat = (got: Chat) => setChats((now) => upsert(now, got, true))
+  const box = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const [unsent, setUnsent] = useState(false)
   const [forceFor, setForceFor] = useState<string | null>(null) // the answer that may be force-stopped
   const signIn = useSignIn(open)
   const scroller = useRef<HTMLDivElement>(null)
-  const ai = AI_NAMES[chat?.ai ?? 'claude']
+  const aiId = chat?.ai ?? fresh?.ai ?? ais.default ?? 'claude'
+  const ai = AI_NAMES[aiId] ?? aiId
   const last = chat?.messages.at(-1)
   const lastKind = last?.error?.kind
   const { check } = signIn
@@ -64,7 +100,43 @@ export function ChatPane({
     if (lastKind === 'signed_out') void check() // an answer came back signed out: look again
   }, [lastKind, chat?.messages.length, check])
 
+  // Ask about this: a new Chat about that Topic, with the cursor in the Ask box.
+  const [seenAsk, setSeenAsk] = useState(askAbout)
+  if (askAbout !== seenAsk) {
+    setSeenAsk(askAbout)
+    if (askAbout) {
+      setFresh({ topic: askAbout.topic })
+      setRenaming(false)
+    }
+  }
+  useEffect(() => {
+    if (askAbout) box.current?.focus()
+  }, [askAbout])
+
   if (!open) return <ChatLocked />
+
+  const startNew = (ai?: string) => {
+    setFresh({ ai })
+    setRenaming(false)
+    box.current?.focus()
+  }
+  const pick = (picked: string) => {
+    setFresh(null)
+    setRenaming(false)
+    setCurrentId(picked)
+  }
+  const rename = async (name: string) => {
+    setRenaming(false)
+    if (!chat || !name.trim() || name.trim() === chat.name) return
+    const got = await renameChat(id, chat.id, name.trim())
+    if (got) setChat(got)
+  }
+  const remove = async () => {
+    setDeleting(false)
+    if (!chat || !(await deleteChat(id, chat.id))) return
+    setChats((now) => now.filter((c) => c.id !== chat.id))
+    setCurrentId(null)
+  }
 
   /** Ask `question`: what is in the box, or (Retry) a question asked before. */
   const send = async (question = text.trim(), fromBox = true) => {
@@ -74,13 +146,18 @@ export function ChatPane({
     signIn.sent()
     if (fromBox) setText('')
     setUnsent(false)
-    const got = await askChat(id, question, chat?.id)
+    const start = chat ? undefined : { ai: fresh?.ai, topic: fresh?.topic } // no `ai`: the Default AI
+    const got = await askChat(id, question, chat?.id, start)
     if (!got) {
       if (fromBox) setText(question) // never lose what the user typed
       setUnsent(true)
       return
     }
-    setChat((now) => (now?.id === got.id && now.messages.length >= got.messages.length ? now : got))
+    setChats((now) => upsert(now, got, false))
+    if (!chat) {
+      setCurrentId(got.id)
+      setFresh(null)
+    }
   }
   const stop = chat?.answering && !text.trim()
   const answer = chat?.answering ? `${chat.id}:${chat.messages.length}` : null // the answer being written
@@ -103,14 +180,40 @@ export function ChatPane({
 
   return (
     <>
-      <ChatHeader name={chat?.name ?? 'New Chat'} ai={ai} />
+      <div className="flex shrink-0 items-center gap-note-gap border-b border-border px-chat-head-x py-chat-head-y">
+        {renaming && chat ? (
+          <RenameBox name={chat.name} onDone={(name) => void rename(name)} />
+        ) : (
+          <ChatMenu
+            name={chat?.name ?? fresh?.topic?.title ?? 'New Chat'}
+            chats={chats}
+            current={chat?.id ?? null}
+            ais={ais}
+            onPick={pick}
+            onNew={startNew}
+            onRename={chat ? () => setRenaming(true) : undefined}
+            onDelete={chat ? () => setDeleting(true) : undefined}
+          />
+        )}
+        <span className="shrink-0 text-meta font-medium text-muted-foreground">· {ai}</span>
+      </div>
+      {deleting && chat && <DeleteBox name={chat.name} onCancel={() => setDeleting(false)} onDelete={() => void remove()} />}
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto flex min-h-full max-w-col flex-col px-col-x pt-msgs-top pb-msgs-bottom">
           {!chat ? (
             <div className="flex flex-1 flex-col justify-center">
-              <h2 className="mb-chat-empty-gap font-display text-chat-empty">Ask anything about this Episode.</h2>
+              <h2 className="mb-chat-empty-gap font-display text-chat-empty">
+                {fresh?.topic ? 'Ask about this Topic.' : 'Ask anything about this Episode.'}
+              </h2>
               <p className="mb-chat-empty-gap text-muted-foreground">
-                Answers come from the Transcript, with links back to the moment.
+                {fresh?.topic ? (
+                  <>
+                    “{fresh.topic.title}”, {clock(fresh.topic.start)}–{clock(fresh.topic.end)}. Answers come from the
+                    Transcript, with links back to the moment.
+                  </>
+                ) : (
+                  'Answers come from the Transcript, with links back to the moment.'
+                )}
               </p>
               {signInNote}
               {signIn.signedIn !== false && (
@@ -175,6 +278,7 @@ export function ChatPane({
         <div className="mx-auto max-w-col px-col-x">
           <div className="rounded-xl bg-bg2 pt-ask-top pr-ask-right pb-ask-bottom pl-ask-left shadow-ask">
             <textarea
+              ref={box}
               aria-label="Ask about this Episode"
               placeholder="Ask about this Episode…"
               value={text}
@@ -229,28 +333,219 @@ export function ChatPane({
   )
 }
 
-/** The newest Chat about this Episode (null: none yet), kept up to date from live events. */
-function useChat(id: string, open: boolean) {
-  const [chat, setChat] = useState<Chat | null>(null)
+/** Every Chat about this Episode, newest first, kept up to date from live events. */
+function useChats(id: string, open: boolean) {
+  const [chats, setChats] = useState<Chat[]>([])
   useEffect(() => {
     if (!open) return
     let gone = false
-    listChats(id).then((all) => !gone && setChat((now) => now ?? all[0] ?? null))
+    listChats(id).then((all) => !gone && setChats((now) => now.reduce((list, c) => upsert(list, c, true), all)))
     const offChat = onLive<ChatEvent>('chat', (event) => {
-      if (event.episode === id) setChat((now) => (!now || now.id === event.chat.id ? event.chat : now))
+      if (event.episode === id) setChats((now) => upsert(now, event.chat, true))
+    })
+    const offGone = onLive<GoneEvent>('chat_gone', (event) => {
+      if (event.episode === id) setChats((now) => now.filter((c) => c.id !== event.chat))
     })
     const offDraft = onLive<DraftEvent>('chat_draft', (event) => {
       if (event.episode !== id) return
       const draft = { status: event.status, text: event.text }
-      setChat((now) => (now?.id === event.chat ? { ...now, answering: true, draft } : now))
+      setChats((now) => now.map((c) => (c.id === event.chat ? { ...c, answering: true, draft } : c)))
     })
     return () => {
       gone = true
       offChat()
+      offGone()
       offDraft()
     }
   }, [id, open])
-  return [chat, setChat] as const
+  return [chats, setChats] as const
+}
+
+/**
+ * `chats` with `chat` in its place, newest first. `newer`: `chat` is the latest word on it (a live event); else (the
+ * reply to a question) it is kept only if it has no fewer messages than the copy already there.
+ */
+function upsert(chats: Chat[], chat: Chat, newer: boolean): Chat[] {
+  const there = chats.find((c) => c.id === chat.id)
+  if (there && !newer && there.messages.length >= chat.messages.length) return chats
+  return [...chats.filter((c) => c.id !== chat.id), chat].sort((a, b) => Date.parse(b.started) - Date.parse(a.started))
+}
+
+/** The AIs set up for Chats, and the Default AI. */
+function useAis(open: boolean): Ais {
+  const [ais, setAis] = useState<Ais>({ ais: [], default: null })
+  useEffect(() => {
+    if (!open) return
+    let gone = false
+    listAis().then((got) => !gone && setAis(got))
+    return () => {
+      gone = true
+    }
+  }, [open])
+  return ais
+}
+
+/**
+ * The Chat's name, as a menu: every Chat in the Episode (newest first, each with its Recap), New Chat (with the
+ * Default AI first, then any other AI set up), and Rename and Delete for this Chat.
+ */
+function ChatMenu({
+  name,
+  chats,
+  current,
+  ais,
+  onPick,
+  onNew,
+  onRename,
+  onDelete,
+}: {
+  name: string
+  chats: Chat[]
+  current: string | null
+  ais: Ais
+  onPick: (chat: string) => void
+  onNew: (ai?: string) => void
+  onRename?: () => void
+  onDelete?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const holder = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (event: Event) => !holder.current?.contains(event.target as Node) && setOpen(false)
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  const choose = (then: () => void) => () => {
+    setOpen(false)
+    then()
+  }
+  const newOnes = [...ais.ais].sort((a, b) => Number(b.id === ais.default) - Number(a.id === ais.default))
+  const item = 'block w-full rounded-md px-menu-item-x py-menu-item-y text-left hover:bg-card2'
+  return (
+    <div ref={holder} className="relative min-w-0">
+      <button
+        aria-label={`Chat: ${name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex max-w-full items-center gap-keep-gap rounded-md font-semibold hover:text-primary"
+      >
+        <span className="truncate">{name}</span>
+        <ChevronDown aria-hidden className="size-icon-sm shrink-0" />
+      </button>
+      {open && (
+        <ul
+          role="menu"
+          aria-label="Chats"
+          className="absolute top-full left-0 z-50 mt-tip-edge max-h-menu-height w-tip-width overflow-auto rounded-lg bg-popover p-menu-pad text-popover-foreground shadow-tip"
+        >
+          {chats.map((c) => (
+            <li key={c.id} role="none">
+              <button
+                role="menuitem"
+                aria-current={c.id === current || undefined}
+                onClick={choose(() => onPick(c.id))}
+                className={cn(item, c.id === current && 'bg-card2 text-primary')}
+              >
+                <b className="block truncate font-semibold">{c.name}</b>
+                {c.recap && <small className="line-clamp-2 text-meta text-muted-foreground">{c.recap}</small>}
+              </button>
+            </li>
+          ))}
+          {!!chats.length && <li role="separator" className="my-menu-pad border-t border-border" />}
+          {(newOnes.length ? newOnes : [null]).map((ai) => (
+            <li key={ai?.id ?? 'new'} role="none">
+              <button
+                role="menuitem"
+                onClick={choose(() => onNew(ai && ai.id !== ais.default ? ai.id : undefined))}
+                className={item}
+              >
+                <b className="flex items-center gap-keep-gap font-semibold">
+                  <Plus aria-hidden className="size-icon-sm" />
+                  New Chat
+                </b>
+                {ai && <small className="block text-meta text-muted-foreground">Uses {ai.name}</small>}
+              </button>
+            </li>
+          ))}
+          {onRename && onDelete && (
+            <>
+              <li role="separator" className="my-menu-pad border-t border-border" />
+              <li role="none">
+                <button role="menuitem" onClick={choose(onRename)} className={item}>
+                  Rename
+                </button>
+              </li>
+              <li role="none">
+                <button role="menuitem" onClick={choose(onDelete)} className={cn(item, 'text-destructive')}>
+                  Delete
+                </button>
+              </li>
+            </>
+          )}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** The Chat's name as a box to type a new one: Enter or leaving it saves, Escape keeps the old name. */
+function RenameBox({ name, onDone }: { name: string; onDone: (name: string) => void }) {
+  const [value, setValue] = useState(name)
+  const done = useRef(false)
+  const finish = (to: string) => {
+    if (done.current) return
+    done.current = true
+    onDone(to)
+  }
+  return (
+    <input
+      autoFocus
+      aria-label="Chat name"
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onFocus={(event) => event.target.select()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') finish(value)
+        if (event.key === 'Escape') finish(name)
+      }}
+      onBlur={() => finish(value)}
+      className="min-w-0 flex-1 rounded-md bg-bg2 px-menu-item-x font-semibold shadow-ask outline-none"
+    />
+  )
+}
+
+/** "Are you sure?" before a Chat goes to the Trash. */
+function DeleteBox({ name, onCancel, onDelete }: { name: string; onCancel: () => void; onDelete: () => void }) {
+  return (
+    <div className="absolute inset-0 z-40 grid place-items-center bg-scrim p-lock-pad">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Delete this Chat?"
+        className="w-full max-w-lock rounded-xl bg-popover p-error-pad text-popover-foreground shadow-tip"
+      >
+        <p className="font-semibold">Delete “{name}”?</p>
+        <p className="mt-meta-gap mb-error-gap text-muted-foreground">
+          Its files go to the Trash. Kept answers from it stay.
+        </p>
+        <div className="flex justify-end gap-note-gap">
+          <Button autoFocus size="sm" variant="secondary" onClick={onCancel} className="h-small-button-height px-small-button-x">
+            Cancel
+          </Button>
+          <Button size="sm" variant="destructive" onClick={onDelete} className="h-small-button-height px-small-button-x">
+            Delete
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 /** "Claude isn't signed in." Sign in opens Terminal running the real `claude auth login`; never our own login. */

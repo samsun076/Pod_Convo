@@ -311,3 +311,74 @@ def test_a_chat_never_stays_stuck_answering_when_something_breaks(done, episode_
 
     answer = answered(client)["messages"][1]
     assert answer["error"]["message"] == "Claude couldn't answer."
+
+
+# ── many Chats per Episode, Ask about this (ticket 15) ──
+
+def test_every_chat_is_listed_newest_first(done):
+    _, client = done
+    for question in ["First?", "Second?", "Third?"]:
+        ask(client, question)
+        wait_for(lambda: not chats(client)[0]["answering"])
+
+    assert [c["name"] for c in chats(client)] == ["Third?", "Second?", "First?"]
+
+
+def test_renaming_a_chat_renames_its_files(done, episode_folder):
+    _, client = done
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    answered(client)
+    client.post(f"/api/episodes/{ID}/kept", json={"chat": chat["id"], "message": 1})
+
+    renamed = client.patch(f"/api/episodes/{ID}/chats/{chat['id']}", json={"name": "  Bees, mostly  "})
+
+    assert renamed.status_code == 200 and renamed.json()["chat"]["name"] == "Bees, mostly"
+    [json_file] = episode_folder.glob("*/*/chats/*.json")
+    assert json_file.name.endswith(" Bees, mostly.json")
+    assert json_file.with_suffix(".md").read_text().startswith("# Bees, mostly\n")
+    assert len(list(json_file.parent.iterdir())) == 2  # the old pair is gone
+    assert chats(client)[0]["name"] == "Bees, mostly"
+    assert client.get(f"/api/episodes/{ID}/kept").json()["kept"][0]["chat_name"] == "Bees, mostly"
+    ask(client, "And then?", chat["id"])  # it carries on under its new name
+    assert answered(client, count=2)["messages"][3]["text"] == "Bees."
+
+
+def test_deleting_a_chat_moves_its_files_to_the_trash_and_its_kept_answers_stay(done, mac, episode_folder):
+    _, client = done
+    chat = ask(client, "What do they talk about?").json()["chat"]
+    answered(client)
+    client.post(f"/api/episodes/{ID}/kept", json={"chat": chat["id"], "message": 1})
+
+    assert client.delete(f"/api/episodes/{ID}/chats/{chat['id']}").status_code == 200
+
+    assert chats(client) == []
+    assert not list(episode_folder.glob("*/*/chats/*"))
+    trashed = sorted(p.name for p in mac.trash_dir.iterdir())
+    assert len(trashed) == 2 and trashed[0].endswith(" What do they talk about-.json") and trashed[1].endswith(".md")
+    assert client.get(f"/api/episodes/{ID}/kept").json()["kept"][0]["answer"] == "Bees."
+    assert client.delete(f"/api/episodes/{ID}/chats/{chat['id']}").status_code == 404
+
+
+def test_a_new_chat_starts_with_an_ai_that_is_set_up_the_default_ai_unless_another_is_picked(done, settings_dir):
+    _, client = done
+
+    assert client.get("/api/ais").json() == {"ais": [{"id": "claude", "name": "Claude (my login)"}],
+                                             "default": "claude"}
+    assert client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "codex"}).status_code == 422
+    assert chats(client) == []
+    chat = client.post(f"/api/episodes/{ID}/chats", json={"text": "Hi?", "ai": "claude"}).json()["chat"]
+    assert chat["ai"] == "claude"
+    assert ask(client, "No AI picked?").json()["chat"]["ai"] == "claude"  # the Default AI
+
+
+def test_a_chat_about_a_topic_is_named_after_it_and_the_ai_gets_its_time_range(done, claude):
+    _, client = done
+    topic = {"title": "What “takeover” actually means", "start": 221, "end": 965}
+
+    chat = client.post(f"/api/episodes/{ID}/chats", json={"text": "Explain it simply?", "topic": topic}).json()["chat"]
+
+    assert chat["name"] == "What “takeover” actually means"
+    assert [m["text"] for m in chat["messages"]] == ["Explain it simply?"]
+    answered(client)
+    assert ('This Chat is about the Topic "What “takeover” actually means", from [00:03:41] to [00:16:05].'
+            in claude.runs()[0]["prompt"])

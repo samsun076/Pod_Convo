@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { TimeChip } from '@/components/TimeChip'
 import type { TimeLink } from '@/lib/api'
 import type { Player } from '@/lib/player'
@@ -25,11 +25,26 @@ export function Answer({
         .filter((paragraph) => paragraph.trim())
         .map((paragraph, i) => (
           <p key={i} className="mb-answer-para whitespace-pre-line">
-            {withChips(paragraph, player, links)}
+            {withBold(paragraph, player, links)}
           </p>
         ))}
     </div>
   )
+}
+
+/** **bold** shows as bold: the AI is asked for no Markdown, but bold slips through. */
+function withBold(text: string, player: Player, links?: TimeLink[]): ReactNode[] {
+  return text
+    .split(/\*\*(\S(?:[^*]*?\S)?)\*\*/)
+    .map((part, i) =>
+      i % 2 ? (
+        <strong key={i} className="font-semibold">
+          {withChips(part, player, links)}
+        </strong>
+      ) : (
+        <Fragment key={i}>{withChips(part, player, links)}</Fragment>
+      ),
+    )
 }
 
 function withChips(text: string, player: Player, links: TimeLink[] = []): ReactNode[] {

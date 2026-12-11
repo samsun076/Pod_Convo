@@ -39,6 +39,7 @@ The stream starts with `hello` (`{}`), then sends every event the server publish
 | `episode_removed` | `{ "id": "<video id>" }` | An Episode was cancelled; its folder is in the Trash. |
 | `problems` | `{ "problems": [ <Problem>, … ] }` | The app-wide problems changed (see `GET /api/problems`). |
 | `chat` | `{ "episode": "<video id>", "chat": <Chat> }` | A Chat changed: a question was asked, or an answer was saved. |
+| `chat_gone` | `{ "episode": "<video id>", "chat": "<Chat id>" }` | A Chat was deleted. |
 | `chat_draft` | `{ "episode": "<video id>", "chat": "<Chat id>", "status": "Writing…", "text": "<all of the answer so far>" }` | The answer being written moved on. `text` is the whole answer so far, not just the new words (without its closing list of moments). |
 | `kept` | `{ "episode": "<video id>", "kept": [ <Kept answer>, … ] }` | An answer was kept or let go, or Speaker names changed. The full list, newest first. |
 | `speakers` | `{ "episode": "<video id>", "speakers": [ <Speaker>, … ] }` | Speaker names changed (guessed by the AI, renamed or merged). Fetch the Transcript (a merge changes its lines too) and the Summary again. Each Chat of the Episode also comes again as a `chat` event. |
@@ -224,32 +225,34 @@ The user's own `claude` answers, grounded in the Episode's Transcript (spec §8)
 - **One helper process per open Chat.** Follow-up questions go to the same one and queue up in order. It is stopped after **10 min** with nothing to do (and when the server stops); the next question starts it again with `--resume`. If resuming fails (the CLI no longer has that session), it starts a new session instead. `POD_CONVO_CHAT_IDLE_SECONDS` changes the 10 min (for trying it out).
 - **Signed out:** the startup reply to `initialize` says `account.tokenSource: "none"` (see `GET /api/claude/sign-in`). Mid-chat, an answer that comes back `is_error` after an `authentication_failed` (or a 401) is saved as an error with `kind: "signed_out"`; the helper is then stopped, so the next question sees the new login.
 - **Usage limit:** an answer that comes back `is_error` after a `rate_limit` (or a `rate_limit_event` with `status: "rejected"`) is saved as an error with `kind: "usage_limit"`: "Claude hit its usage limit. It resets at 4 pm." (the time from the event's `resetsAt`). Nothing is asked again by itself.
-- **System prompt:** how to answer, then the whole Transcript, one line per paragraph: `[hh:mm:ss] <Speaker name>: <text>` (unnamed Speakers are "Speaker 1", "Speaker 2"…). The current Summary's Ad breaks (less the Not an ad ones) are marked with a `[Ad break starts]` line before and `[Ad break ends]` after, and the AI is told to skip them unless the user asks about ads or sponsors. Written to `<settings folder>/ai-room/<Chat id>.md` each time the helper starts.
+- **System prompt:** how to answer, the current Summary as plain text (Theme, Key points, Topic timeline, guests, Mentioned, each with its `[hh:mm:ss]`; left out if there is none yet or it is damaged), then the whole Transcript, one line per paragraph: `[hh:mm:ss] <Speaker name>: <text>` (unnamed Speakers are "Speaker 1", "Speaker 2"…). The current Summary's Ad breaks (less the Not an ad ones) are marked with a `[Ad break starts]` line before and `[Ad break ends]` after, and the AI is told to skip them unless the user asks about ads or sponsors. A Chat started with Ask about this is also told its Topic: `This Chat is about the Topic "<title>", from [hh:mm:ss] to [hh:mm:ss]. …`. Written to `<settings folder>/ai-room/<Chat id>.md` each time the helper starts.
 - **Time links** (spec §6.6): the AI cites a Transcript line by its time, `[hh:mm:ss]` (also read: `[h:mm:ss]`, `[mm:ss]`, a range as its start), and ends with `Moments:` and 2–4 lines of `[hh:mm:ss] "<quote>"`. When the answer is saved the app checks them: each citation becomes the start of the line it points at (the line starting in that second, else the one being said then), written back as `[hh:mm:ss]`; one that points at nothing is **dropped** from the text. A moment counts only if its quote is really in the Transcript, word for word (case and punctuation aside); it goes to the line that holds it (the nearest to the cited time if several do), and the same cited time in the text moves with it, which puts right a time with a wrong hour. The `Moments:` list never shows in the text or the draft.
 - **No tools, clean room:** `--tools ""`; `--setting-sources ""` and `--strict-mcp-config` keep out the user's settings, hooks, plugins and MCP servers; `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` keep out every CLAUDE.md and auto-memory. It runs in the empty folder `<settings folder>/ai-room/`.
 - **Billing:** `ANTHROPIC_API_KEY`, `CODEX_API_KEY` and `OPENAI_API_KEY` are removed from its environment, so it always uses the user's login.
 - `claude` is found on `PATH`, else in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`.
 
-Saved in the Episode folder as `chats/<start time> <name>.json` (start time `YYYY-MM-DD HH-MM-SS`, local) plus a `.md` twin, where `[hh:mm:ss]` in answers link to YouTube at that second. The JSON:
+Saved in the Episode folder as `chats/<start time> <name>.json` (start time `YYYY-MM-DD HH-MM-SS`, local; ` 2`, ` 3`… added if that file is taken) plus a `.md` twin, renamed with the Chat, where `[hh:mm:ss]` in answers link to YouTube at that second. The JSON:
 
 ```json
 { "id": "a1b2c3d4e5f6", "name": "Who is the guest?", "ai": "claude", "session_id": "<claude session id>",
-  "started": "2026-12-11T10:59:55-05:00", "continued_from": null, "recap": null,
+  "started": "2026-12-11T10:59:55.123-05:00", "continued_from": null, "recap": null,
+  "topic": { "title": "What “takeover” actually means", "start": 221.0, "end": 965.0 },
   "names": { "S1": "Dwarkesh Patel", "S2": "Paul Christiano" },
   "messages": [ { "role": "user", "text": "Who is the guest?", "at": "…" }, { "role": "ai", "text": "…", "at": "…" } ] }
 ```
 
-`names`: the Speaker names this Chat's AI last heard (in its system prompt or a rename note), so the next question can tell it what changed since.
+`names`: the Speaker names this Chat's AI last heard (in its system prompt or a rename note), saved whenever its session is, so the next question can tell it what changed since. `topic`: only in a Chat started with Ask about this. `ai`: the AI it started with; it keeps it. `started` has milliseconds (older Chats: seconds).
 
 A **Chat** as the API gives it:
 
 ```json
 { "id": "a1b2c3d4e5f6", "name": "Who is the guest?", "ai": "claude", "started": "2026-12-11T10:59:55-05:00",
   "messages": [ … ], "answering": true, "draft": { "status": "Writing…", "text": "Paul Christiano, who…" },
-  "queued": [ "And what would change his mind?" ] }
+  "queued": [ "And what would change his mind?" ], "recap": null, "topic": null }
 ```
 
-- `name`: the first question.
+- `name`: the first question, the Topic's title (Ask about this), or what the user renamed it to.
+- `recap`: a few lines about this Chat, shown on hover in the Chat menu; `null` until written. `topic`: as in the file, else `null`.
 - `messages`: in order. An answer has `links` (one per Transcript line it cites, in order: `{ "time": 1120.4, "speaker_id": "S2", "speaker": "Paul", "quote": "<short quote>" }`, `time` is the line's start in seconds, `quote` the AI's checked quote for that line or the line's first sentence; files keep only `speaker_id`, and the API adds `speaker`, the Speaker's name as it is now, so a rename shows everywhere) and `moments` (2–4 of the same shape, for the cards under it: the AI's checked moments, topped up from `links`; fewer if it cites fewer lines). An answer may also have `"stopped": true` (cut short by Stop; `text` is what came before) or `"error": { "message", "advice", "details", "kind"? }` (it broke; show it inline). `kind` is `"signed_out"` or `"usage_limit"` when it's one of those.
 - `queued`: follow-ups asked while an answer was being written. They wait their turn (no steering) and go into `messages` only when it comes, so each answer always sits right after its own question.
 - `answering`: a question is waiting for its answer. `draft`: the answer being written right now (`status` is one quiet line: "Opening Claude…", "Reading the Transcript…", "Writing…"), else `null`.
@@ -258,7 +261,16 @@ A **Chat** as the API gives it:
 `{ "chats": [ <Chat>, … ] }`, newest first. `404` no such Episode.
 
 #### `POST /api/episodes/{id}/chats`
-Start a Chat with its first question. Body: `{ "text": "Who is the guest?" }`. `201` `{ "chat": <Chat> }` with the question saved; the answer follows as `chat_draft` events, then a `chat` event. `409` the Transcript isn't done (Chat is locked). `404` no such Episode. `422` empty question.
+Start a Chat with its first question. Body: `{ "text": "Who is the guest?", "ai": "claude", "topic": { "title": "…", "start": 221.0, "end": 965.0 } }`; `ai` (one of `GET /api/ais`; left out: the Default AI) and `topic` (Ask about this: the Chat is named after it and its AI gets its time range) are optional. `201` `{ "chat": <Chat> }` with the question saved; the answer follows as `chat_draft` events, then a `chat` event. `409` the Transcript isn't done (Chat is locked). `404` no such Episode. `422` empty question, or an `ai` that isn't set up.
+
+#### `PATCH /api/episodes/{id}/chats/{chat}`
+Rename a Chat. Body: `{ "name": "His odds" }`. Its two files are renamed (`<start time> <new name>.json` / `.md`), and Kept answers from it say the new name. `200` `{ "chat": <Chat> }`, and a `chat` event. `404` no such Episode or Chat. `422` empty name.
+
+#### `DELETE /api/episodes/{id}/chats/{chat}`
+Delete a Chat: its two files go to the macOS Trash and its helper stops. Its Kept answers stay (they are copies). `200` `{}`, and a `chat_gone` event. `404` no such Episode or Chat.
+
+#### `GET /api/ais`
+The AIs set up for Chats (today: Claude, when `claude` is found) and the Default AI among them (`default_ai` in settings.json if that one is set up, else the first; `null` if none is). `200` `{ "ais": [ { "id": "claude", "name": "Claude (my login)" } ], "default": "claude" }`.
 
 #### `POST /api/episodes/{id}/chats/{chat}/messages`
 Ask a follow-up in a Chat. Body: `{ "text": "…" }`. `202` `{ "chat": <Chat> }`. If an answer is being written, the question goes in `queued` until that answer ends. Same errors as above (`404` also for no such Chat).
