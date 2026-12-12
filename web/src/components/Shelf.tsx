@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import type { Episode } from '@/lib/api'
+import { thumbnailUrl, type Episode } from '@/lib/api'
 import type { Shelf as ShelfData } from '@/lib/library'
 import { EpisodeCard } from './EpisodeCard'
 
@@ -19,7 +19,12 @@ export function Shelf({ shelf, onChange }: { shelf: ShelfData; onChange: (episod
           <EpisodeCard key={episode.id} episode={episode} onChange={onChange} />
         ))}
         <a href={shelf.url} target="_blank" rel="noreferrer" className="group flex min-w-0 flex-col gap-card-gap">
-          <div className="grid aspect-video place-items-center rounded-xl more-border border-dashed border-line-strong text-muted-foreground transition-colors group-hover:border-primary group-hover:text-primary">
+          <div className="relative isolate grid aspect-video place-items-center overflow-hidden rounded-xl more-border border-dashed border-line-strong text-muted-foreground transition-colors group-hover:border-primary group-hover:text-primary">
+            <img
+              src={thumbnailUrl(shelf.episodes[0].id)}
+              alt=""
+              className="absolute inset-0 -z-10 size-full scale-110 object-cover blur-more more-thumb"
+            />
             <span className="grid size-more place-items-center rounded-full bg-card2">
               <Plus aria-hidden className="size-icon" />
             </span>

@@ -397,3 +397,59 @@ test('a Rewrite or Retry of an Episode that was ready once does not bring back t
   expect(screen.queryByRole('region', { name: 'Your first Episode' })).not.toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'While you wait' })).not.toBeInTheDocument()
 })
+
+test('with Episodes but none opened, Start here shows the newest ready one and opens its Hub', async () => {
+  library = [
+    card('making', 'Acquired', { status: 'working', step: 'transcript', progress: 46, can_cancel: true, opened: null }),
+    card('ready2', 'Lex Fridman', { opened: null }),
+    card('ready1', 'Acquired', { opened: null }),
+  ]
+  render(<App />)
+
+  const start = await screen.findByRole('region', { name: 'Start here' })
+  expect(start).toHaveTextContent('Start here · Lex Fridman')
+  expect(start).toHaveTextContent('Episode ready2')
+  expect(screen.queryByRole('region', { name: 'Pick up where you left off' })).not.toBeInTheDocument()
+  fireEvent.click(within(start).getByRole('button', { name: 'Open Hub' }))
+  expect(location.hash).toBe('#/episode/ready2')
+})
+
+test('with none ready, Start here shows the one working with its step and % (before one in line); else the newest', async () => {
+  library = [
+    card('broke', 'Acquired', { status: 'failed', step: 'audio', opened: null, error: { message: 'No.', advice: '', details: '' } }),
+    card('line', 'Acquired', { status: 'in_line', can_cancel: true, opened: null }),
+    card('making', 'Lex Fridman', { status: 'working', step: 'transcript', progress: 46, can_cancel: true, opened: null }),
+  ]
+  render(<App />)
+  const start = await screen.findByRole('region', { name: 'Start here' })
+  expect(start).toHaveTextContent('Episode making')
+  expect(start).toHaveTextContent('Making the Transcript · 46%')
+  cleanup()
+
+  library = [
+    card('broke2', 'Acquired', { status: 'failed', step: 'audio', opened: null, error: { message: 'No.', advice: '', details: '' } }),
+    card('broke1', 'Acquired', { status: 'failed', step: 'audio', opened: null, error: { message: 'No.', advice: '', details: '' } }),
+  ]
+  render(<App />)
+  expect(await screen.findByRole('region', { name: 'Start here' })).toHaveTextContent('Episode broke2')
+})
+
+test('once an Episode was opened, Pick up takes the left half instead of Start here', async () => {
+  library = [card('ready2', 'Lex Fridman', { opened: null }), card('ready1', 'Acquired', { opened: null })]
+  render(<App />)
+  await screen.findByRole('region', { name: 'Start here' })
+
+  act(() => FakeSource.emit('episode', { ...(library[1] as object), opened: '2026-12-12T10:00:00+00:00' }))
+  const pick = await screen.findByRole('region', { name: 'Pick up where you left off' })
+  expect(pick).toHaveTextContent('Episode ready1')
+  expect(screen.queryByRole('region', { name: 'Start here' })).not.toBeInTheDocument()
+})
+
+test("the More from ‹Show› tile has the Show's newest thumbnail behind its +", async () => {
+  library = [card('lex2', 'Lex Fridman'), card('acq1', 'Acquired'), card('lex1', 'Lex Fridman')]
+  render(<App />)
+  const lex = await screen.findByRole('region', { name: 'Lex Fridman' })
+  const more = within(lex).getByRole('link', { name: /More from Lex Fridman/ })
+  expect(more.querySelector('img')).toHaveAttribute('src', '/api/episodes/lex2/thumbnail.jpg')
+  expect(more).toHaveTextContent('Opens the Show on YouTube ↗')
+})
