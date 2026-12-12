@@ -14,7 +14,7 @@ function openSearch() {
   window.dispatchEvent(new Event(OPEN))
 }
 
-/** The round search button in Home's top bar, beside the gear (spec §10): opens the search window. */
+/** The search button in Home's top bar, beside the gear and styled like it (spec §10): opens the search window. */
 export function SearchButton() {
   return (
     <Button
@@ -23,7 +23,7 @@ export function SearchButton() {
       aria-label={LABEL}
       title={`${LABEL} (⌘K)`}
       onClick={openSearch}
-      className="rounded-pill bg-glass text-muted-foreground shadow-paste backdrop-blur-glass hover:text-foreground"
+      className="text-muted-foreground hover:text-foreground"
     >
       <SearchIcon aria-hidden className="size-icon" />
     </Button>
