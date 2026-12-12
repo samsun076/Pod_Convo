@@ -1,0 +1,659 @@
+/*
+ * Pod_Convo theme · look D ("Mix").
+ * THE one file for every colour, font, size and spacing. Light and dark both live here.
+ * Values copied from prototypes/final-look.prototype.html?variant=D (branch prototype/look-and-feel).
+ * Components use only the Tailwind names mapped at the bottom (bg-background, text-hero, h-paste…).
+ */
+
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
+@import "@fontsource/inter-tight/latin-600.css";
+@import "@fontsource/inter-tight/latin-700.css";
+@import "@fontsource/inter-tight/latin-800.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+
+/* ── Light ─────────────────────────────────────────── */
+:root {
+  --bg: #fafafa;
+  --bg2: #f2f2f4;
+  --card: #fff;
+  --card2: #f0f0f2;
+  --line: rgba(0, 0, 0, 0.08);
+  --line2: rgba(0, 0, 0, 0.14);
+  --ink: #0c0c0e;
+  --muted: #66666f;
+  --dim: #a5a5ad;
+  --accent: #f04a24;
+  --on: #fff;
+  --soft: rgba(240, 74, 36, 0.09);
+  --chip: rgba(240, 74, 36, 0.09);
+  --chip-ink: #c2381a;
+  --red: #e11d48;
+  --redsoft: rgba(225, 29, 72, 0.08);
+  --amber: #c27c0e;
+  --ambersoft: color-mix(in srgb, var(--amber) 14%, var(--bg)); /* a banner that waits (an AI to sign in) */
+  --green: #15803d;
+  --pop: #fff;
+  --glass: rgba(255, 255, 255, 0.7);
+  --scrim: rgba(0, 0, 0, 0.18); /* behind the "Delete this Chat?" box */
+  --sh: 0 0 0 1px var(--line);
+  --speaker: #7a7a85; /* an unnamed Speaker's round mark */
+  --video-bg: #000;
+  --logo-end: #ffb03a;
+  --home-glow-opacity: 0.38; /* Home's thumbnail glow */
+  --more-thumb-opacity: 0.3; /* the Show's thumbnail behind More from ‹Show› */
+  color-scheme: light;
+}
+
+/* ── Dark (look D's home theme) ────────────────────── */
+.dark {
+  --bg: #0a0a0b;
+  --bg2: #0f0f11;
+  --card: #141416;
+  --card2: #1c1c1f;
+  --line: rgba(255, 255, 255, 0.07);
+  --line2: rgba(255, 255, 255, 0.13);
+  --ink: #f2f2f3;
+  --muted: #8d8d96;
+  --dim: #56565e;
+  --accent: #ff5c39;
+  --on: #fff;
+  --soft: rgba(255, 92, 57, 0.13);
+  --chip: rgba(255, 92, 57, 0.12);
+  --chip-ink: #ffab97;
+  --red: #ff4d5e;
+  --redsoft: rgba(255, 77, 94, 0.12);
+  --amber: #ffbb3d;
+  --ambersoft: color-mix(in srgb, var(--amber) 14%, var(--bg));
+  --green: #3ddc84;
+  --pop: #1a1a1d;
+  --glass: rgba(18, 18, 20, 0.72);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --sh: 0 0 0 1px var(--line);
+  --speaker: #7a7a85;
+  --video-bg: #000;
+  --logo-end: #ffb03a;
+  --home-glow-opacity: 0.55;
+  --more-thumb-opacity: 0.35;
+  color-scheme: dark;
+}
+
+/* ── Home's big card (Pick up, first Episode): dark in both themes, as in the mockup ── */
+:root {
+  --big-bg: #000;
+  --big-bg-end: #141416;
+  --big-ink: #fff;
+  --big-muted: rgba(255, 255, 255, 0.7);
+  --big-pill: rgba(255, 255, 255, 0.16);
+  --big-line: rgba(255, 255, 255, 0.1);
+}
+
+/* ── shadcn/ui names, pointed at the look D colours ── */
+:root {
+  --radius: 10px;
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card-foreground: var(--ink);
+  --popover: var(--pop);
+  --popover-foreground: var(--ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--on);
+  --secondary: var(--card2);
+  --secondary-foreground: var(--ink);
+  --muted-bg: var(--card2);
+  --muted-foreground: var(--muted);
+  --accent-bg: var(--card2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red);
+  --destructive-foreground: var(--on);
+  --border: var(--line);
+  --input: var(--line2);
+  --ring: var(--accent);
+  --ring-focus: 3px; /* the focus ring around buttons and fields */
+}
+
+/* ── Tailwind tokens ───────────────────────────────── */
+@theme inline {
+  /* colours (shadcn names) */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted-bg);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent-bg);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* colours (look D extras) */
+  --color-bg2: var(--bg2);
+  --color-card2: var(--card2);
+  --color-scrim: var(--scrim);
+  --color-line-strong: var(--line2);
+  --color-dim: var(--dim);
+  --color-soft: var(--soft);
+  --color-chip: var(--chip);
+  --color-chip-foreground: var(--chip-ink);
+  --color-red-soft: var(--redsoft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--ambersoft);
+  --color-green: var(--green);
+  --color-glass: var(--glass);
+  --color-ink: var(--ink); /* the on-state of pill tabs: ink on bg */
+  --color-speaker: var(--speaker);
+  --color-video: var(--video-bg);
+  --color-top-glass: color-mix(in srgb, var(--bg) 12%, transparent); /* Home's top bar over the glow */
+  --color-big: var(--big-bg);
+  --color-big-end: var(--big-bg-end);
+  --color-big-ink: var(--big-ink);
+  --color-big-muted: var(--big-muted);
+  --color-big-pill: var(--big-pill);
+  --color-big-line: var(--big-line);
+
+  /* fonts */
+  --font-sans: "Inter", -apple-system, system-ui, sans-serif;
+  --font-display: "Inter Tight", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* type sizes */
+  --text-ui: 13.5px;
+  --text-ui--line-height: 1.5;
+  --text-read: 15.5px;
+  --text-read--line-height: 1.62;
+  --text-hero: 46px;
+  --text-hero--line-height: 1.02;
+  --text-hero--letter-spacing: -0.035em;
+  --text-hero--font-weight: 800;
+  --text-paste: 17px;
+  --text-button: 13px;
+  --text-hint: 12px;
+  --text-meta: 12px;
+  --text-note: 13px; /* paste-box lines, toasts */
+  --text-card-title: 16px;
+  --text-card-title--line-height: 1.3;
+  --text-card-title--letter-spacing: -0.015em;
+  --text-card-title--font-weight: 700;
+  --text-hub-title: 28px;
+  --text-hub-title--line-height: 1.08;
+  --text-hub-title--letter-spacing: -0.03em;
+  --text-hub-title--font-weight: 800;
+  --text-error-title: 17px; /* the Hub's error box heading */
+  --text-error-title--line-height: 1.35;
+  --text-error-title--font-weight: 700;
+  --text-details: 11.5px; /* raw error text under Show details */
+  --text-details--line-height: 1.5;
+  /* the Hub */
+  --text-crumb: 15px; /* Episode title in the top bar */
+  --text-crumb--font-weight: 700;
+  --text-ehead: 21px; /* Episode title under the video */
+  --text-ehead--line-height: 1.15;
+  --text-ehead--letter-spacing: -0.025em;
+  --text-ehead--font-weight: 800;
+  --text-ehead-meta: 12.5px;
+  --text-tab: 13px;
+  --text-section: 17px; /* bold section headings in the Hub panes */
+  --text-section--letter-spacing: -0.02em;
+  --text-section--font-weight: 800;
+  --text-label: 11.5px; /* small upper-case labels ("Chapters") */
+  --text-label--letter-spacing: 0.07em;
+  --text-label--font-weight: 600;
+  --text-who: 12.5px; /* Speaker name over a Transcript paragraph */
+  --text-chip: 11.5px; /* ▶ time chips, mono */
+  --text-chapter: 14px;
+  --text-theme: 20px; /* the Summary's Theme line */
+  --text-theme--line-height: 1.35;
+  --text-theme--letter-spacing: -0.02em;
+  --text-theme--font-weight: 700;
+  --text-kind: 11px; /* "BOOK", "HIS WORK" beside a Mentioned item */
+  --text-kind--letter-spacing: 0.05em;
+  --text-mention: 13.5px;
+  --text-lock: 18px; /* "Chat opens when…" */
+  --text-lock--font-weight: 800;
+  --text-lock--letter-spacing: -0.025em;
+  --text-ask: 15px; /* the Ask box */
+  --text-bubble: 14px; /* the user's message in Chat */
+  --text-bubble--line-height: 1.5;
+  --text-chat-empty: 30px; /* "Ask anything about this Episode." */
+  --text-chat-empty--line-height: 1.2;
+  --text-chat-empty--letter-spacing: -0.025em;
+  --text-chat-empty--font-weight: 800;
+  --text-chat-status: 12.5px; /* the quiet one-line status while answering */
+  --text-chat-foot: 11.5px; /* the line under the Ask box */
+  --text-starter: 14px; /* a Starter question in an empty Chat */
+  --text-starter--line-height: 1.4;
+  --text-avatar: 9.5px;
+  --text-tab-count: 11px; /* the count on the Kept tab */
+  --text-keep: 12.5px; /* Keep under an answer */
+  --text-moment: 12px; /* moment cards under an answer */
+  --text-moment--line-height: 1.4;
+  --text-moment-head: 11.5px;
+  --text-tip: 12.5px; /* the box a ▶ chip shows on hover */
+  --text-tip--line-height: 1.45;
+  --text-kept-q: 13px; /* a Kept answer's question */
+  --text-kept: 14.5px; /* a Kept answer */
+  --text-kept--line-height: 1.62;
+  --text-logo: 17px; /* "Pod_Convo" in the top bar */
+  --text-logo--letter-spacing: -0.02em;
+  --text-logo--font-weight: 800;
+  /* Home */
+  --text-shelf: 22px; /* a Show's name over its shelf */
+  --text-shelf--letter-spacing: -0.025em;
+  --text-shelf--font-weight: 800;
+  --text-label-big: 13px; /* "IN THE WORKS", "READY FOR YOU" */
+  --text-label-big--letter-spacing: 0.06em;
+  --text-label-big--font-weight: 700;
+  --text-row-title: 14px; /* an Episode's title in In the works */
+  --text-row-title--line-height: 1.3;
+  --text-row-title--font-weight: 700;
+  --text-show-chip: 12.5px; /* a Show chip under the paste box */
+  --text-show-chip--font-weight: 600;
+  --text-how: 17px; /* a "how it works" box's heading */
+  --text-how--line-height: 1.3;
+  --text-how--letter-spacing: -0.025em;
+  --text-how--font-weight: 800;
+  --text-tip-title: 15.5px; /* a While you wait tip */
+  --text-badge: 10.5px; /* NEW */
+  --text-badge--letter-spacing: 0.04em;
+  --text-badge--font-weight: 700;
+  /* Search (⌘K) */
+  --text-search-input: 17px;
+  --text-kbd: 11px;
+  --text-hit-title: 14.5px; /* an Episode in the results */
+  --text-hit-title--font-weight: 700;
+  --text-hit: 13.5px; /* a Transcript line in the results */
+  --text-hit--line-height: 1.5;
+  /* Settings */
+  --text-settings-title: 36px; /* "Settings" */
+  --text-settings-title--letter-spacing: -0.035em;
+  --text-settings-title--font-weight: 800;
+  --text-settings-group: 20px; /* a section's heading: AI, Transcript… */
+  --text-settings-group--letter-spacing: -0.02em;
+  --text-settings-group--font-weight: 800;
+  --text-settings-small: 12.5px; /* the grey line under a row's name */
+  --text-prompt: 12.5px; /* the Summary prompt box, mono */
+  --text-prompt--line-height: 1.6;
+  /* the Setup page */
+  --text-setup-title: 38px; /* "Let’s get you set up." */
+  --text-setup-title--line-height: 1.1;
+  --text-setup-title--letter-spacing: -0.025em;
+  --text-setup-title--font-weight: 800;
+  --text-setup-lead: 14.5px;
+  --text-cmd: 12px; /* the install command, mono */
+  --text-stopped: 26px; /* "Pod_Convo stopped." */
+  --text-stopped--letter-spacing: -0.025em;
+  --text-stopped--font-weight: 800;
+
+  /* radius */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius); /* 10px: buttons */
+  --radius-xl: 16px; /* panels, cards */
+  --radius-pill: 99px;
+  --radius-chip: 5px; /* ▶ time chips */
+  --radius-badge: 5px; /* NEW */
+  --radius-thumb: 10px; /* small thumbnails in In the works */
+  --radius-panel: 24px; /* Pick up, In the works */
+
+  /* spacing and sizes */
+  --spacing: 0.25rem; /* Tailwind's 4px step (p-4 = 16px) */
+  --spacing-page-x: 28px;
+  --spacing-hero-top: 40px;
+  --spacing-hero-bottom: 30px;
+  --spacing-hero-gap: 22px;
+  --spacing-paste-height: 64px;
+  --spacing-paste-pad: 8px;
+  --spacing-paste-pad-left: 22px;
+  --spacing-paste-gap: 12px;
+  --spacing-button-height: 32px;
+  --spacing-button-x: 14px;
+  --spacing-button-gap: 7px;
+  --spacing-icon: 18px;
+  --spacing-icon-sm: 15px;
+  --spacing-ring: 18px; /* the context ring in the Chat header */
+  --spacing-note-top: 12px; /* red line / question under the paste box */
+  --spacing-note-gap: 8px;
+  --spacing-cards-gap: 20px;
+  --spacing-card-gap: 9px;
+  --spacing-meta-gap: 3px;
+  --spacing-card-min: 250px; /* narrowest card before the grid drops a column */
+  --spacing-toast-edge: 22px;
+  --spacing-toast-pad: 10px;
+  --spacing-toast-gap: 12px;
+  --spacing-toast-thumb: 54px;
+  --spacing-small-button-height: 28px;
+  --spacing-small-button-x: 11px;
+  --spacing-hub-top: 28px;
+  --spacing-hub-gap: 16px;
+  --spacing-bar: 3px; /* progress bar height */
+  --spacing-bar-top: 7px;
+  --spacing-step-dot: 20px; /* the round mark beside each step in the Hub */
+  --spacing-step-x: 12px;
+  --spacing-step-y: 10px;
+  --spacing-step-gap: 10px;
+  --spacing-error-pad: 18px;
+  --spacing-error-gap: 14px;
+  --spacing-details-pad: 10px;
+  --spacing-banner-x: 18px;
+  --spacing-banner-y: 9px;
+  --spacing-banner-dot: 8px;
+  --container-page: 1180px;
+  --container-paste: 760px;
+  --container-toast: 420px;
+  --container-hub: 720px;
+  /* the Hub */
+  --spacing-top: 62px; /* top bar height */
+  --spacing-top-x: 26px;
+  --spacing-top-buttons: 8px; /* between the search button and the gear on Home */
+  --spacing-crumb-gap: 10px;
+  --spacing-video: 14px; /* around the video */
+  --spacing-ehead-x: 18px;
+  --spacing-ehead-top: 14px;
+  --spacing-ehead-meta: 6px;
+  --spacing-tabs-x: 14px;
+  --spacing-tabs-top: 16px;
+  --spacing-tabs-bottom: 6px;
+  --spacing-tabs-gap: 6px;
+  --spacing-tab-x: 14px;
+  --spacing-tab-y: 7px;
+  --spacing-pane-x: 20px;
+  --spacing-pane-top: 18px;
+  --spacing-pane-bottom: 40px;
+  --spacing-divider: 9px; /* grab width; the visible line is 1px in the middle */
+  --spacing-divider-overlap: -4px;
+  --spacing-para: 18px; /* between Transcript paragraphs */
+  --spacing-who: 4px;
+  --spacing-current-mark: -12px; /* the orange line left of the playing paragraph */
+  --spacing-chip-height: 20px;
+  --spacing-chip-left: 5px;
+  --spacing-chip-right: 7px;
+  --spacing-chip-icon: 9px;
+  --spacing-avatar: 18px;
+  --spacing-speaker-height: 24px;
+  --spacing-speaker-right: 9px;
+  --spacing-speaker-left: 3px;
+  --spacing-speaker-label: 76px; /* "Speaker 2" before its name box in Edit */
+  --spacing-section-gap: 22px;
+  --spacing-label-top: 16px;
+  --spacing-label-bottom: 8px;
+  --spacing-chapter-time: 62px;
+  --spacing-chapter-y: 7px;
+  /* the Summary */
+  --spacing-summary-gap: 28px; /* between its parts */
+  --spacing-kp-gap: 12px;
+  --spacing-kp-y: 9px;
+  --spacing-kp-num: 16px;
+  --spacing-kp-num-top: 4px;
+  --spacing-bio-gap: 14px;
+  --spacing-bio-avatar: 44px;
+  --spacing-mention-gap: 6px;
+  --spacing-mention-x: 12px;
+  --spacing-mention-y: 9px;
+  --spacing-mention-kind: 84px;
+  --spacing-quote-gap: 14px;
+  --spacing-quote-x: 14px;
+  --spacing-chat-head-x: 14px;
+  --spacing-chat-head-y: 10px;
+  --spacing-lock-icon: 46px;
+  --spacing-lock-pad: 30px;
+  --spacing-lock-gap: 10px;
+  --spacing-ask-top: 12px;
+  --spacing-ask-right: 12px;
+  --spacing-ask-bottom: 8px;
+  --spacing-ask-left: 16px;
+  --spacing-ask-line: 26px;
+  --spacing-send: 32px;
+  --spacing-col-x: 26px;
+  --spacing-msgs-top: 22px;
+  --spacing-msgs-bottom: 30px;
+  --spacing-bubble-x: 14px;
+  --spacing-bubble-y: 9px;
+  --spacing-bubble-bottom: 18px; /* space under the user's message */
+  --spacing-answer-bottom: 30px; /* space under an answer */
+  --spacing-answer-para: 12px; /* between an answer's paragraphs */
+  --spacing-chat-status-bottom: 10px;
+  --spacing-chat-foot-top: 8px;
+  --spacing-chat-empty-gap: 6px;
+  --spacing-starters-top: 12px; /* above the Starter questions in an empty Chat */
+  --spacing-starters-gap: 8px;
+  --spacing-starter-x: 14px;
+  --spacing-starter-y: 11px;
+  --spacing-starter-gap: 10px; /* the arrow and the question */
+  --spacing-starter-icon-top: 2px;
+  --spacing-composer-bottom: 16px;
+  --spacing-spinner: 12px;
+  --spacing-pulse: 7px; /* the "Working" dot by the tabs */
+  --spacing-glow: 520px; /* how far down the thumbnail glow reaches */
+  --container-lock: 340px;
+  --spacing-pill: 30px; /* "Kept 2" in the top bar */
+  --spacing-pill-x: 12px;
+  --spacing-acts-gap: 4px; /* Keep · Copy · Retry */
+  --spacing-keep-gap: 5px;
+  --spacing-keep-icon: 13px;
+  --spacing-moments-gap: 8px;
+  --spacing-moments-bottom: 12px;
+  --spacing-moment-min: 150px; /* narrowest moment card */
+  --spacing-moment-x: 11px;
+  --spacing-moment-y: 9px;
+  --spacing-moment-head: 4px;
+  --spacing-moment-head-gap: 6px;
+  --spacing-tip: 10px;
+  --spacing-tip-width: 280px;
+  --spacing-menu-height: 360px; /* tallest the Chats menu gets before it scrolls */
+  --spacing-tip-edge: 8px; /* how far the hover box keeps from the chip and the window's edges */
+  --spacing-menu-pad: 4px; /* the Older versions menu */
+  --spacing-menu-item-x: 10px;
+  --spacing-menu-item-y: 7px;
+  --spacing-kept-gap: 12px;
+  --spacing-kept-x: 16px;
+  --spacing-kept-y: 14px;
+  --spacing-kept-q: 6px;
+  --spacing-kept-meta: 8px;
+  /* Home */
+  --spacing-shelf-bottom: 30px; /* between shelves */
+  --spacing-shelf-head: 12px; /* under a shelf's heading */
+  --spacing-shelf-scroll: 6px; /* room for the shelf's scrollbar */
+  --spacing-more: 44px; /* the round + in More from ‹Show› */
+  --spacing-more-border: 1.5px;
+  --spacing-top-row: 6px; /* above Pick up + In the works */
+  --spacing-top-row-bottom: 34px;
+  --spacing-big-x: 22px; /* inside the big card, under its thumbnail */
+  --spacing-big-top: 18px;
+  --spacing-big-bottom: 22px;
+  --spacing-big-gap: 8px;
+  --spacing-big-acts: 6px; /* above its pills */
+  --spacing-big-recap: 14px; /* above the last Chat's Recap */
+  --spacing-icon-xs: 12px;
+  --spacing-filters-top: 8px; /* the Show chips and Grid/List row */
+  --spacing-filters-bottom: 16px;
+  --spacing-filters-gap: 6px;
+  --spacing-show-chip: 32px;
+  --spacing-show-chip-x: 14px;
+  --spacing-show-chip-gap: 6px;
+  --spacing-view-button: 28px; /* Grid / List */
+  --spacing-view-button-height: 24px;
+  --spacing-sidebar: 232px; /* the Shows sidebar in List view */
+  --spacing-side-button: 34px;
+  --spacing-list-gap: 30px;
+  --spacing-list-x: 10px; /* inside a List row's cells */
+  --spacing-list-y: 9px;
+  --spacing-list-head: 8px; /* under the column names */
+  --spacing-list-thumb: 64px;
+  --spacing-list-thumb-col: 84px;
+  --spacing-how-top: 10px; /* the empty Home's 3 boxes */
+  --spacing-how-bottom: 40px;
+  --spacing-how-gap: 6px;
+  --spacing-how-number: 28px;
+  --spacing-tip-icon: 30px; /* the round icon beside a While you wait tip */
+  --spacing-row-gap: 12px;
+  --spacing-allset-gap: 16px;
+  --spacing-allset-top: 14px;
+  --spacing-big-bar: 4px; /* the first Episode's progress bar */
+  --spacing-home-glow: 1060px; /* how far down Home's glow reaches */
+  --spacing-panel: 20px; /* inside In the works */
+  --spacing-panel-gap: 14px;
+  --spacing-panel-rule-top: 8px; /* above the line before Ready for you */
+  --spacing-panel-rule-pad: 16px; /* under it */
+  --spacing-row-thumb: 104px; /* a thumbnail in In the works */
+  --spacing-row-thumb-gap: 14px;
+  --spacing-badge-x: 7px;
+  --spacing-badge-gap: 6px;
+  /* the top bar's logo */
+  --spacing-logo: 20px;
+  --spacing-logo-glyph: 12px;
+  --spacing-logo-gap: 8px;
+  --radius-logo: 7px;
+  /* Settings */
+  --container-settings: 980px;
+  --spacing-settings-nav: 180px; /* the section list */
+  --spacing-settings-gap: 40px; /* between the list and the sections */
+  --spacing-settings-y: 24px;
+  --spacing-settings-bottom: 120px;
+  --spacing-settings-head-top: 10px;
+  --spacing-settings-head-bottom: 24px;
+  --spacing-settings-note: 4px; /* "Changes save by themselves." under the title */
+  --spacing-settings-group: 30px; /* between sections */
+  --spacing-settings-group-head: 10px;
+  --spacing-nav-x: 10px;
+  --spacing-nav-y: 6px;
+  --spacing-nav-top: 20px;
+  --spacing-row-x: 16px;
+  --spacing-row-y: 13px;
+  --spacing-row-gap: 14px;
+  --spacing-select: 30px; /* dropdowns and the segmented pickers */
+  --spacing-select-x: 10px;
+  --spacing-seg-pad: 2px;
+  --spacing-seg-x: 12px;
+  --spacing-seg-y: 4px;
+  --spacing-status-dot: 7px;
+  --spacing-prompt-x: 14px;
+  --spacing-prompt-y: 12px;
+  --spacing-prompt-height: 320px; /* the Summary prompt box */
+  --spacing-folder-input: 360px;
+  /* the Setup page */
+  --container-setup: 560px;
+  --radius-setup: 28px;
+  --spacing-setup-pad: 34px;
+  --spacing-setup-page: 30px;
+  --spacing-setup-title: 6px;
+  --spacing-setup-lead: 24px;
+  --spacing-setup-rows: 10px;
+  --spacing-setup-row: 16px;
+  --spacing-setup-row-gap: 14px;
+  --spacing-setup-mark: 30px;
+  --spacing-setup-mark-col: 34px;
+  --spacing-setup-go: 22px;
+  --spacing-setup-go-gap: 14px;
+  --spacing-cmd-x: 10px;
+  --spacing-cmd-y: 7px;
+  --spacing-collage-gap: 14px;
+  --spacing-setup-glow: 640px;
+  --radius-cmd: 8px;
+  /* Search (⌘K) */
+  --spacing-search-gap: 8px;
+  --spacing-kbd-x: 5px;
+  --radius-kbd: 5px;
+  --container-search: 640px; /* the search window */
+  --spacing-search-top: 12vh; /* the search window's distance from the top */
+  --spacing-search-input: 54px; /* its input row's height */
+  --spacing-search-x: 18px;
+  --spacing-search-results: 60vh; /* the results' tallest */
+  --spacing-hit-x: 18px;
+  --spacing-hit-y: 8px;
+  --spacing-hit-group: 10px; /* between Episodes */
+  /* the Stopped page */
+  --spacing-stopped-icon: 56px;
+  --spacing-stopped-note: 6px;
+  --spacing-stopped-gap: 12px;
+  --spacing-stopped-glyph: 24px;
+  --container-stopped: 380px;
+  --container-col: 700px;
+  --container-bubble: 80%;
+
+  /* effects */
+  --shadow-paste: 0 0 0 1px var(--line2), var(--sh);
+  --shadow-paste-bad: 0 0 0 1.5px var(--red), var(--sh);
+  --shadow-toast: 0 12px 40px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
+  --shadow-error: inset 0 0 0 1px color-mix(in srgb, var(--red) 30%, transparent);
+  --shadow-wait: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); /* "Claude isn't signed in." */
+  --blur-glass: 30px;
+  --blur-glow: 90px;
+  --blur-top: 24px;
+  --blur-more: 6px; /* the thumbnail behind More from ‹Show› */
+  --shadow-ask: 0 0 0 1px var(--line2);
+  --shadow-hairline: 0 0 0 1px var(--line); /* moment cards, Kept answers */
+  --shadow-accent-ring: 0 0 0 1px var(--accent); /* a moment card on hover */
+  --shadow-keep: inset 0 0 0 1px var(--line2);
+  --shadow-starter: inset 0 0 0 1px var(--line); /* a Starter question */
+  --shadow-starter-hover: inset 0 0 0 1px var(--accent);
+  --shadow-tip: 0 8px 24px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--line2);
+  --shadow-seg-on: 0 1px 2px rgba(0, 0, 0, 0.15); /* the picked part of System / Light / Dark */
+  --shadow-setup: 0 0 0 1px var(--line2), var(--sh); /* the Setup page's glass card */
+  --blur-setup: 40px;
+}
+
+/* Setup: the collage of the library's thumbnails behind the glass card (spec §13), tilted and faded. */
+@utility setup-collage {
+  transform: rotate(-6deg) scale(1.25);
+  opacity: 0.5;
+  filter: saturate(1.2);
+}
+:root:not(.dark) .setup-collage {
+  opacity: 0.35;
+}
+/* …fading into the page towards the edges. With no Episodes yet: a soft accent glow instead. */
+@utility setup-fade {
+  background: radial-gradient(circle, transparent, var(--bg) 70%);
+}
+@utility setup-glow {
+  background: radial-gradient(closest-side, var(--soft), transparent);
+}
+
+/* The logo's square: the orange accent fading to amber, as in the mockup. */
+@utility logo-mark {
+  background-image: linear-gradient(135deg, var(--accent), var(--logo-end));
+}
+
+/* Home's thumbnail glow: stronger in dark. */
+@utility home-glow {
+  opacity: var(--home-glow-opacity);
+}
+
+/* A shelf: four cards across, lined up with the row above; more scroll sideways. */
+@utility shelf-cols {
+  grid-auto-columns: calc((100% - 3 * var(--spacing-cards-gap)) / 4);
+}
+
+/* The dashed edge of More from ‹Show›. */
+@utility more-border {
+  border-width: var(--spacing-more-border);
+}
+/* The Show's newest thumbnail behind it: dimmed (and blurred, with blur-more). */
+@utility more-thumb {
+  opacity: var(--more-thumb-opacity);
+}
+
+/* An Ad break's folded bar in the Transcript: grey diagonal stripes. */
+@utility ad-stripes {
+  background-image: repeating-linear-gradient(135deg, var(--card2) 0 6px, transparent 6px 12px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-ui antialiased;
+  }
+}

@@ -1,0 +1,61 @@
+# Builds the speaker-label helper (helper/) on Apple Silicon and releases it with a checksum.
+# Runs only when a `helper-v<version>` tag is pushed, or by hand (then it keeps the file as a build artifact, no release).
+# The app pins one version and its checksum in src/pod_convo/speakers.py.
+name: Speaker helper
+
+on:
+  push:
+    tags: ["helper-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to create the release
+
+jobs:
+  build:
+    runs-on: macos-26  # Apple Silicon, Xcode 26 (Swift 6.2)
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        working-directory: helper
+        run: swift build -c release --arch arm64
+
+      - name: Package
+        id: package
+        run: |
+          set -eu
+          case "$GITHUB_REF" in
+            refs/tags/helper-v*) version="${GITHUB_REF_NAME#helper-v}" ;;
+            *) version="dev-${GITHUB_SHA::7}" ;;
+          esac
+          name="pod-convo-speakers-$version-macos-arm64"
+          mkdir -p dist/pkg
+          cp "$(cd helper && swift build -c release --arch arm64 --show-bin-path)/pod-convo-speakers" dist/pkg/
+          cp THIRD_PARTY_NOTICES.md dist/pkg/
+          codesign --force --sign - dist/pkg/pod-convo-speakers   # ad-hoc: enough, as the app downloads it itself
+          # Smoke test: wrong arguments must give the usage line and exit code 2.
+          set +e; dist/pkg/pod-convo-speakers 2>/dev/null; code=$?; set -e
+          test "$code" -eq 2
+          tar -czf "dist/$name.tar.gz" -C dist/pkg pod-convo-speakers THIRD_PARTY_NOTICES.md
+          (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+          cat "dist/$name.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/helper-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="${{ steps.package.outputs.name }}"
+          gh release create "$GITHUB_REF_NAME" "dist/$name.tar.gz" "dist/$name.tar.gz.sha256" \
+            --title "Speaker-label helper ${GITHUB_REF_NAME#helper-v}" \
+            --notes "The Swift speaker-label helper Pod_Convo downloads by itself. Apple Silicon, macOS 15+." \
+            --latest=false
+
+      - name: Keep the build
+        if: ${{ !startsWith(github.ref, 'refs/tags/helper-v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/*.tar.gz*
