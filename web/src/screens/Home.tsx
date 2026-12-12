@@ -4,7 +4,7 @@ import { FirstEpisode, HowItWorks } from '@/components/FirstRun'
 import { HomeFilters, type View } from '@/components/HomeFilters'
 import { InTheWorks } from '@/components/InTheWorks'
 import { ListView } from '@/components/ListView'
-import { PickUp } from '@/components/PickUp'
+import { PickUp, StartHere } from '@/components/PickUp'
 import { Shelf } from '@/components/Shelf'
 import { Thumbnail } from '@/components/Thumbnail'
 import { SearchBox } from '@/components/Search'
@@ -12,7 +12,7 @@ import { Logo, SettingsButton } from '@/components/TopBar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { addEpisode, listEpisodes, thumbnailUrl, type Episode } from '@/lib/api'
-import { firstEpisode, inTheWorks, pickUp, readyForYou, shelves } from '@/lib/library'
+import { firstEpisode, inTheWorks, pickUp, readyForYou, shelves, startHere } from '@/lib/library'
 import { onLive } from '@/lib/live'
 import { openHub } from '@/lib/route'
 import { cn } from '@/lib/utils'
@@ -110,6 +110,7 @@ export function Home() {
   }, [add])
 
   const last = pickUp(episodes)
+  const start = startHere(episodes)
   const all = shelves(episodes)
   const first = firstEpisode(episodes)
   const glow = last ?? first ?? episodes[0]
@@ -196,6 +197,7 @@ export function Home() {
             {episodes.length > 0 && (
               <div className="mt-top-row grid grid-cols-2 items-stretch gap-cards-gap mb-top-row-bottom">
                 {last && <PickUp episode={last} />}
+                {start && <StartHere episode={start} />}
                 <InTheWorks works={inTheWorks(episodes)} ready={readyForYou(episodes)} onChange={upsert} />
               </div>
             )}

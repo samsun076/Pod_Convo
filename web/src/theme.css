@@ -44,6 +44,7 @@
   --video-bg: #000;
   --logo-end: #ffb03a;
   --home-glow-opacity: 0.38; /* Home's thumbnail glow */
+  --more-thumb-opacity: 0.3; /* the Show's thumbnail behind More from ‹Show› */
   color-scheme: light;
 }
 
@@ -76,6 +77,7 @@
   --video-bg: #000;
   --logo-end: #ffb03a;
   --home-glow-opacity: 0.55;
+  --more-thumb-opacity: 0.35;
   color-scheme: dark;
 }
 
@@ -591,6 +593,7 @@
   --blur-glass: 30px;
   --blur-glow: 90px;
   --blur-top: 24px;
+  --blur-more: 6px; /* the thumbnail behind More from ‹Show› */
   --shadow-ask: 0 0 0 1px var(--line2);
   --shadow-hairline: 0 0 0 1px var(--line); /* moment cards, Kept answers */
   --shadow-accent-ring: 0 0 0 1px var(--accent); /* a moment card on hover */
@@ -638,6 +641,10 @@
 /* The dashed edge of More from ‹Show›. */
 @utility more-border {
   border-width: var(--spacing-more-border);
+}
+/* The Show's newest thumbnail behind it: dimmed (and blurred, with blur-more). */
+@utility more-thumb {
+  opacity: var(--more-thumb-opacity);
 }
 
 /* An Ad break's folded bar in the Transcript: grey diagonal stripes. */

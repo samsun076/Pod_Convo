@@ -53,3 +53,18 @@ export function firstEpisode(episodes: Episode[]): Episode | null {
   const beingMade = only && only.status !== 'ready' && only.status !== 'failed' && !only.ready_at
   return beingMade && others.length === 0 ? only : null
 }
+
+/**
+ * Start here: with nothing to pick up yet, the newest Episode that is ready; else the newest being made (the one working,
+ * with its step and %, before those in line or waiting); else the newest.
+ */
+export function startHere(episodes: Episode[]): Episode | null {
+  if (pickUp(episodes)) return null
+  return (
+    episodes.find((e) => e.status === 'ready') ??
+    episodes.find((e) => e.status === 'working') ??
+    episodes.find((e) => e.status !== 'failed') ??
+    episodes[0] ??
+    null
+  )
+}

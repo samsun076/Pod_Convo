@@ -1,7 +1,7 @@
 import { Play } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { listChats, listKept, thumbnailUrl, type Chat, type Episode } from '@/lib/api'
-import { length } from '@/lib/format'
+import { length, statusText } from '@/lib/format'
 import { openHub } from '@/lib/route'
 
 /** Home's big card: the thumbnail, and under it (never on it) a label, the title and whatever comes next. */
@@ -85,4 +85,29 @@ export function PickUp({ episode }: { episode: Episode }) {
 /** A Recap without its [hh:mm:ss] times: the card has no room for chips. */
 function withoutTimes(text: string): string {
   return text.replace(/\s*\[\d{1,2}(:\d{2}){1,2}\]/g, '')
+}
+
+/** Start here: with nothing to pick up yet, the Episode to open first. */
+export function StartHere({ episode }: { episode: Episode }) {
+  return (
+    <BigCard episode={episode} region="Start here" label={`Start here · ${episode.show}`}>
+      {episode.status !== 'ready' && (
+        <>
+          {episode.status === 'working' && episode.progress !== null && (
+            <div className="h-big-bar overflow-hidden rounded-pill bg-big-pill">
+              <div className="h-full rounded-pill bg-primary transition-[width]" style={{ width: `${episode.progress}%` }} />
+            </div>
+          )}
+          <small className="text-note font-medium text-big-muted">{statusText(episode)}</small>
+        </>
+      )}
+      <div className="mt-big-acts flex flex-wrap gap-button-gap">
+        <BigPill bright onClick={() => openHub(episode.id)}>
+          <Play aria-hidden className="size-icon-xs fill-current" />
+          Open Hub
+        </BigPill>
+        <BigPill>{length(episode.duration)}</BigPill>
+      </div>
+    </BigCard>
+  )
 }
