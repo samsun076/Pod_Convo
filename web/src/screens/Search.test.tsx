@@ -96,9 +96,11 @@ test('⌘K opens search; results are grouped by Episode with the lines that matc
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('the top-bar box opens search too', async () => {
+test('the top-bar search button (⌘K in its tooltip) opens search too', async () => {
   render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: /Search Episodes and Transcripts/ }))
+  const button = await screen.findByRole('button', { name: 'Search Episodes and Transcripts' })
+  expect(button).toHaveAttribute('title', expect.stringContaining('⌘K'))
+  fireEvent.click(button)
   expect(await screen.findByRole('searchbox', { name: 'Search Episodes and Transcripts' })).toHaveFocus()
 })
 

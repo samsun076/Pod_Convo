@@ -268,7 +268,6 @@
   --text-badge--letter-spacing: 0.04em;
   --text-badge--font-weight: 700;
   /* Search (⌘K) */
-  --text-search: 13.5px; /* "Search Episodes and Transcripts" in the top bar */
   --text-search-input: 17px;
   --text-kbd: 11px;
   --text-hit-title: 14.5px; /* an Episode in the results */
@@ -356,6 +355,7 @@
   /* the Hub */
   --spacing-top: 62px; /* top bar height */
   --spacing-top-x: 26px;
+  --spacing-top-buttons: 8px; /* between the search button and the gear on Home */
   --spacing-crumb-gap: 10px;
   --spacing-video: 14px; /* around the video */
   --spacing-ehead-x: 18px;
@@ -561,9 +561,6 @@
   --spacing-setup-glow: 640px;
   --radius-cmd: 8px;
   /* Search (⌘K) */
-  --container-search-box: 440px; /* the box in the top bar */
-  --spacing-search-box-height: 38px; /* its height */
-  --spacing-search-box-x: 14px;
   --spacing-search-gap: 8px;
   --spacing-kbd-x: 5px;
   --radius-kbd: 5px;

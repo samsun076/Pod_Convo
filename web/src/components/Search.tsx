@@ -1,5 +1,6 @@
 import { Search as SearchIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
 import { search, type Found } from '@/lib/api'
 import { clock, length } from '@/lib/format'
 import { openHub, openMoment } from '@/lib/route'
@@ -13,19 +14,19 @@ function openSearch() {
   window.dispatchEvent(new Event(OPEN))
 }
 
-/** The search box in Home's top bar (spec §10): a button that opens the search window. */
-export function SearchBox() {
+/** The search button in Home's top bar, beside the gear and styled like it (spec §10): opens the search window. */
+export function SearchButton() {
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={LABEL}
+      title={`${LABEL} (⌘K)`}
       onClick={openSearch}
-      className="mx-auto flex h-search-box-height w-full max-w-search-box items-center gap-search-gap rounded-pill bg-glass px-search-box-x text-search text-muted-foreground shadow-paste backdrop-blur-glass"
+      className="text-muted-foreground hover:text-foreground"
     >
-      <SearchIcon aria-hidden className="size-icon-sm shrink-0" />
-      <span className="truncate">{LABEL}</span>
-      <kbd aria-hidden className="ml-auto rounded-kbd px-kbd-x font-sans text-kbd text-dim shadow-keep">
-        ⌘K
-      </kbd>
-    </button>
+      <SearchIcon aria-hidden className="size-icon" />
+    </Button>
   )
 }
 
